@@ -5,6 +5,7 @@ import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.domain.Expense;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,4 +25,12 @@ public interface ExpenseRepository {
      * @return the user's expenses stored through {@code channel} at {@code since} or later, newest first
      */
     List<RegisteredExpense> findRecent(UUID userId, Channel channel, Instant since);
+
+    /**
+     * The database adds up the amounts, so the expenses never reach the application.
+     *
+     * @return per category with spending, the user's total and number of expenses dated {@code from} to {@code to}
+     * (both included); empty when there are none
+     */
+    List<CategorySpending> sumByCategory(UUID userId, LocalDate from, LocalDate to);
 }

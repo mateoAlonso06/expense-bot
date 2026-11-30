@@ -2,6 +2,7 @@ package com.expensebot.expenses.infrastructure.persistence;
 
 import com.expensebot.accounts.Channel;
 import com.expensebot.expenses.RegisteredExpense;
+import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.application.ExpenseRepository;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
@@ -104,5 +105,11 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                         rs.getString("category_name"),
                         rs.getObject("spent_on", LocalDate.class)))
                 .list();
+    }
+
+    @Override
+    public List<CategorySpending> sumByCategory(UUID userId, LocalDate from, LocalDate to) {
+        // The aggregation query comes in the next phase, with its PostgreSQL tests.
+        throw new UnsupportedOperationException("Not implemented yet");
     }
 }

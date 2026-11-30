@@ -107,9 +107,23 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                 .list();
     }
 
+    // Starts from expense with an inner join, so a category without spending gives no row. Grouping by the category id
+    // keeps two categories with the same name apart; the name can be selected because it depends on that primary key.
     @Override
     public List<CategorySpending> sumByCategory(UUID userId, LocalDate from, LocalDate to) {
-        // The aggregation query comes in the next phase, with its PostgreSQL tests.
-        throw new UnsupportedOperationException("Not implemented yet");
+        return jdbcClient
+                .sql("SELECT c.id, c.name, SUM(e.amount) AS total, COUNT(*) AS expense_count "
+                        + "FROM expense e JOIN category c ON c.id = e.category_id "
+                        + "WHERE e.user_id = :userId AND e.spent_on BETWEEN :from AND :to "
+                        + "GROUP BY c.id")
+                .param("userId", userId)
+                .param("from", Date.valueOf(from))
+                .param("to", Date.valueOf(to))
+                .query((rs, rowNum) -> new CategorySpending(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("name"),
+                        rs.getBigDecimal("total"),
+                        rs.getLong("expense_count")))
+                .list();
     }
 }

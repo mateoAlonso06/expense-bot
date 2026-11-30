@@ -42,7 +42,7 @@ Category id is returned next to the name: editing (`PATCH /api/expenses/{id}`) t
 
 ## Tasks
 - [x] P1 Summary: use case and read model in `expenses`; tests with mocks (default month, daily average current/past, empty month, share).
-- [ ] P2 Summary: `JdbcClient` aggregation queries; PostgreSQL tests.
+- [x] P2 Summary: `JdbcClient` aggregation queries; PostgreSQL tests.
 - [ ] P3 Summary: controller, `month` validation (400), web test.
 - [ ] P4 List: use case with cursor, grouping by day; tests with mocks.
 - [ ] P5 List: keyset query and day totals; PostgreSQL tests (page boundaries, ties on the same date).
@@ -56,5 +56,6 @@ From #18, as it will be updated:
 
 ## Progress / next step
 Branch `feat/expense-history` from `main`. Design agreed with the user.
-P1 done: `GetMonthlySummaryUseCase`, `MonthlySummary` (+ `CategoryTotal`), `FutureMonthException` in the public API; `GetMonthlySummaryService` (current month and "today" from `Clock` in `expenses.time-zone`; share one decimal HALF_UP; daily average two decimals); port `ExpenseRepository.sumByCategory(userId, from, to)` returning `CategorySpending` rows. The adapter method throws `UnsupportedOperationException` until P2. 7 tests with mocks. Full suite: 349 run (348 + 1 opt-in skipped), 0 failures.
-Next: P2.
+P1 done (c05939a): `GetMonthlySummaryUseCase`, `MonthlySummary` (+ `CategoryTotal`), `FutureMonthException` in the public API; `GetMonthlySummaryService` (current month and "today" from `Clock` in `expenses.time-zone`; share one decimal HALF_UP; daily average two decimals); port `ExpenseRepository.sumByCategory(userId, from, to)` returning `CategorySpending` rows. 7 tests with mocks. Full suite: 349 run (348 + 1 opt-in skipped), 0 failures.
+P2 done: `sumByCategory` query (`expense` inner join `category`, `GROUP BY c.id`); 4 PostgreSQL tests. Full suite: 353 run, 0 failures, 1 skipped.
+Next: P3.

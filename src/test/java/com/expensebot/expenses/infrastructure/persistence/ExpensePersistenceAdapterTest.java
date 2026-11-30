@@ -1,6 +1,7 @@
 package com.expensebot.expenses.infrastructure.persistence;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.domain.Category;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
@@ -38,6 +39,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Tag("persistence")
 class ExpensePersistenceAdapterTest {
     private static final LocalDate DAY = LocalDate.of(2026, 11, 13);
+    private static final LocalDate MONTH_START = LocalDate.of(2026, 11, 1);
+    private static final LocalDate MONTH_END = LocalDate.of(2026, 11, 30);
     private static final Instant NOW = Instant.parse("2026-11-25T12:00:00Z");
     private static final Instant SINCE = NOW.minusSeconds(30 * 60);
 
@@ -74,6 +77,15 @@ class ExpensePersistenceAdapterTest {
         jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(NOW.minusSeconds(minutesAgo * 60L), ZoneOffset.UTC), expense.getId());
         return expense;
+    }
+
+    private void spent(UUID owner, UUID categoryId, String amount, LocalDate spentOn) {
+        var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
+        adapter.save(Expense.create(owner, categoryId, money, "kiosco", spentOn, Channel.TELEGRAM, "kiosco"));
+    }
+
+    private UUID food() {
+        return jdbc.queryForObject("SELECT id FROM category WHERE name = 'Alimentación'", UUID.class);
     }
 
     private UUID anotherUser() {
@@ -156,7 +168,7 @@ class ExpensePersistenceAdapterTest {
         adapter.save(stored);
         // now() is the start of the test transaction, so push updated_at back to see it move.
         jdbc.update("UPDATE expense SET updated_at = now() - interval '1 day' WHERE id = ?", stored.getId());
-        UUID food = jdbc.queryForObject("SELECT id FROM category WHERE name = 'Alimentación'", UUID.class);
+        UUID food = food();
         var expense = adapter.findByIdAndUserId(stored.getId(), userId).orElseThrow();
 
         expense.changeAmount(new Money(new BigDecimal("250.50"), Currency.getInstance("ARS")));
@@ -182,7 +194,7 @@ class ExpensePersistenceAdapterTest {
 
     @Test
     void findsTheRecentExpensesNewestFirstWithTheirCategoryName() {
-        UUID food = jdbc.queryForObject("SELECT id FROM category WHERE name = 'Alimentación'", UUID.class);
+        UUID food = food();
         var older = storedMinutesAgo(expense(userId, Category.OTHER_ID, "3000", "uber"), 20);
         var newer = storedMinutesAgo(expense(userId, food, "15000", "carnicería"), 5);
 
@@ -222,5 +234,45 @@ class ExpensePersistenceAdapterTest {
         storedMinutesAgo(expense(userId, Category.OTHER_ID, "100", "café"), 60);
 
         assertThat(adapter.findRecent(userId, Channel.TELEGRAM, SINCE)).isEmpty();
+    }
+
+    @Test
+    void sumsAndCountsTheExpensesOfEachCategory() {
+        spent(userId, food(), "15000.50", DAY);
+        spent(userId, food(), "4999.75", DAY.plusDays(1));
+        spent(userId, Category.OTHER_ID, "300", DAY);
+
+        assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).containsExactlyInAnyOrder(
+                new CategorySpending(food(), "Alimentación", new BigDecimal("20000.25"), 2),
+                new CategorySpending(Category.OTHER_ID, "Otros", new BigDecimal("300.00"), 1));
+    }
+
+    @Test
+    void sumIncludesBothEndsOfThePeriodAndNothingOutside() {
+        spent(userId, food(), "1", MONTH_START.minusDays(1));
+        spent(userId, food(), "10", MONTH_START);
+        spent(userId, food(), "100", MONTH_END);
+        spent(userId, food(), "1000", MONTH_END.plusDays(1));
+
+        assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).singleElement().satisfies(spending -> {
+            assertThat(spending.total()).isEqualByComparingTo("110");
+            assertThat(spending.count()).isEqualTo(2);
+        });
+    }
+
+    @Test
+    void sumLeavesOutOtherUsers() {
+        spent(userId, food(), "100", DAY);
+        spent(anotherUser(), food(), "900", DAY);
+
+        assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).singleElement()
+                .satisfies(spending -> assertThat(spending.total()).isEqualByComparingTo("100"));
+    }
+
+    @Test
+    void sumIsEmptyWithoutExpensesInThePeriod() {
+        spent(userId, food(), "100", MONTH_START.minusDays(1));
+
+        assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).isEmpty();
     }
 }

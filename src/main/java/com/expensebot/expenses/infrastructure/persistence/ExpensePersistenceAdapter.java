@@ -1,14 +1,17 @@
 package com.expensebot.expenses.infrastructure.persistence;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.application.ExpenseRepository;
+import com.expensebot.expenses.application.ListedExpense;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.sql.Date;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -125,5 +129,16 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                         rs.getBigDecimal("total"),
                         rs.getLong("expense_count")))
                 .list();
+    }
+
+    // The history queries come in the next phase, with their PostgreSQL tests.
+    @Override
+    public List<ListedExpense> findPage(UUID userId, ExpenseCursor after, int limit) {
+        throw new UnsupportedOperationException("Not implemented yet");
+    }
+
+    @Override
+    public Map<LocalDate, BigDecimal> sumByDay(UUID userId, LocalDate from, LocalDate to) {
+        throw new UnsupportedOperationException("Not implemented yet");
     }
 }

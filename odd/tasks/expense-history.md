@@ -48,7 +48,7 @@ Category id is returned next to the name: editing (`PATCH /api/expenses/{id}`) t
 - [x] P5 List: keyset query and day totals; PostgreSQL tests (page boundaries, ties on the same date).
 - [x] P6a List: controller, `limit`/cursor validation (400), web test.
 - [x] P6b End-to-end test with two users on the real database (each one gets only their own summary and list).
-- [ ] P7 Update #18 title and acceptance criteria on GitHub (text to be approved by the user), then the PR.
+- [x] P7 Update #18 title and acceptance criteria on GitHub, then the PR.
 
 ## Acceptance criteria
 From #18, as it will be updated:
@@ -64,5 +64,5 @@ P3 done (7b744d1): `GET /api/expenses/summary` in `ExpenseController`; malformed
 P4 done (8b6a230): `ListExpensesUseCase`, `ExpensePage` (`Day`, `Item`), `ExpenseCursor`; `ListExpensesService` (asks for limit + 1 to know if there is another page); ports `findPage` and `sumByDay`, adapter stubs until P5. 7 tests with mocks. Full suite: 366 run, 0 failures, 1 skipped.
 P5 done (the commit after the `ListExpensesService` refactor, which reads the day totals in `execute` so `groupByDay` is pure): `findPage` (row comparison `(spent_on, created_at, id) < (...)`) and `sumByDay`; 7 PostgreSQL tests, checked to fail when the cursor compares the date alone. Full suite: 373 run, 0 failures, 1 skipped. Query plans measured (PostgreSQL 17, 500k expenses, 5k of the user, literals, cached): first page 0.17 ms, cursor deep in the history 0.13 ms, OFFSET 4500 11.7 ms, first page without the index 12.5 ms. `idx_expense_user_spent_on` is enough: (user, date) come from the index and only the rows of the same day are filtered and sorted; a wider index (created_at, id) gave 0.10 ms, not worth it.
 P6a done (be1e21e): `GET /api/expenses` in `ExpenseController`; `ExpenseCursorText` (Base64 URL-safe `spentOn|createdAt|id`, keeps microseconds, rejects malformed or out-of-range values), `ExpensePageResponse`; limit 1 to 100 and invalid cursor 400. 7 web tests, 13 cursor tests. Full suite: 393 run, 0 failures, 1 skipped.
-P6b done: `ExpenseHistoryFlowTest` (4 tests), checked to fail without the owner filter in each of the three queries and with a cursor cut to milliseconds. `ExpenseCursorTextTest` was missing its `unit` tag. Full suite: 397 run, 0 failures, 1 skipped.
-Next: P7.
+P6b done (c49a648): `ExpenseHistoryFlowTest` (4 tests), checked to fail without the owner filter in each of the three queries and with a cursor cut to milliseconds. `ExpenseCursorTextTest` was missing its `unit` tag. Full suite: 397 run, 0 failures, 1 skipped.
+P7 done: #18 updated; PR #52 merged to `main` (27ac0fb) and #18 closed.

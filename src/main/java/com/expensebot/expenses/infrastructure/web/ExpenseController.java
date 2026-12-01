@@ -2,33 +2,84 @@ package com.expensebot.expenses.infrastructure.web;
 
 import com.expensebot.expenses.EditExpenseCommand;
 import com.expensebot.expenses.EditExpenseUseCase;
+import com.expensebot.expenses.ExpenseCursor;
+import com.expensebot.expenses.GetMonthlySummaryUseCase;
+import com.expensebot.expenses.ListExpensesUseCase;
+import com.expensebot.expenses.MonthlySummary;
 import com.expensebot.expenses.RegisteredExpense;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.YearMonth;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
-    private final EditExpenseUseCase editExpense;
+    private static final int MAX_LIMIT = 100;
 
-    public ExpenseController(EditExpenseUseCase editExpense) {
+    private final EditExpenseUseCase editExpense;
+    private final GetMonthlySummaryUseCase getMonthlySummary;
+    private final ListExpensesUseCase listExpenses;
+
+    public ExpenseController(EditExpenseUseCase editExpense, GetMonthlySummaryUseCase getMonthlySummary,
+                             ListExpensesUseCase listExpenses) {
         this.editExpense = editExpense;
+        this.getMonthlySummary = getMonthlySummary;
+        this.listExpenses = listExpenses;
     }
 
-    /** The owner comes from the token, never from the request: a user can only reach their own expenses. */
+    /** @param before the {@code nextCursor} of the previous page; without it, the newest expenses */
+    @GetMapping
+    public ExpensePageResponse list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "30") int limit,
+                                    @RequestParam(required = false) String before) {
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and " + MAX_LIMIT);
+        }
+        ExpenseCursor after = before == null ? null : cursor(before);
+        return ExpensePageResponse.from(listExpenses.execute(userId(jwt), limit, after));
+    }
+
+    /** @param month as {@code 2026-11}; without it, the current month */
+    @GetMapping("/summary")
+    public MonthlySummary summary(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) YearMonth month) {
+        // YearMonth also parses years before 1 ("-5000-01"), which can fall outside the dates PostgreSQL accepts.
+        if (month != null && month.getYear() < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Month must be like 2026-11");
+        }
+        return getMonthlySummary.execute(userId(jwt), month);
+    }
+
     @PatchMapping("/{id}")
     public RegisteredExpense edit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
                                   @Valid @RequestBody EditExpenseRequest request) {
-        // UserProvisioningFilter has already rejected any token whose subject is not a UUID.
-        return editExpense.execute(new EditExpenseCommand(UUID.fromString(jwt.getSubject()), id,
+        return editExpense.execute(new EditExpenseCommand(userId(jwt), id,
                 request.amount(), request.description(), request.categoryId()));
+    }
+
+    private static ExpenseCursor cursor(String text) {
+        try {
+            return ExpenseCursorText.decode(text);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid cursor", e);
+        }
+    }
+
+    /**
+     * The owner comes from the token, never from the request: a user can only reach their own expenses.
+     * UserProvisioningFilter has already rejected any token whose subject is not a UUID.
+     */
+    private static UUID userId(Jwt jwt) {
+        return UUID.fromString(jwt.getSubject());
     }
 }

@@ -1,11 +1,15 @@
 package com.expensebot.expenses.application;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.domain.Expense;
 
+import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,4 +28,21 @@ public interface ExpenseRepository {
      * @return the user's expenses stored through {@code channel} at {@code since} or later, newest first
      */
     List<RegisteredExpense> findRecent(UUID userId, Channel channel, Instant since);
+
+    /**
+     * The database adds up the amounts, so the expenses never reach the application.
+     *
+     * @return per category with spending, the user's total and number of expenses dated {@code from} to {@code to}
+     * (both included); empty when there are none
+     */
+    List<CategorySpending> sumByCategory(UUID userId, LocalDate from, LocalDate to);
+
+    /**
+     * @param after only the expenses that follow this position; {@code null} means from the newest one
+     * @return up to {@code limit} expenses, newest first: by date, then by the time they were stored, then by id
+     */
+    List<ListedExpense> findPage(UUID userId, ExpenseCursor after, int limit);
+
+    /** @return per day with expenses, the user's total dated {@code from} to {@code to} (both included) */
+    Map<LocalDate, BigDecimal> sumByDay(UUID userId, LocalDate from, LocalDate to);
 }

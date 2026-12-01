@@ -39,24 +39,20 @@ public class ListExpensesService implements ListExpensesUseCase {
         boolean hasMore = found.size() > limit;
         List<ListedExpense> page = hasMore ? found.subList(0, limit) : found;
         ExpenseCursor nextCursor = hasMore ? page.getLast().position() : null;
-        return new ExpensePage(groupByDay(userId, page), nextCursor);
-    }
-
-    /**
-     * Puts together the expenses of the same date, in the order they come, and adds the total of each day.
-     *
-     * @param page the expenses to return, newest first; at least one
-     */
-    private List<ExpensePage.Day> groupByDay(UUID userId, List<ListedExpense> page) {
-        // A LinkedHashMap keeps the days in the order they come: newest first.
-        Map<LocalDate, List<ExpensePage.Item>> expensesByDay = page.stream()
-                .map(ListedExpense::item)
-                .collect(Collectors.groupingBy(ExpensePage.Item::spentOn, LinkedHashMap::new, Collectors.toList()));
 
         // Not added up from the page: the first or the last day may have more expenses in another page.
         LocalDate oldest = page.getLast().item().spentOn();
         LocalDate newest = page.getFirst().item().spentOn();
         Map<LocalDate, BigDecimal> totals = expenseRepository.sumByDay(userId, oldest, newest);
+        return new ExpensePage(groupByDay(page, totals), nextCursor);
+    }
+
+    /** Puts together the expenses of the same date, in the order they come, with the total of each day. */
+    private static List<ExpensePage.Day> groupByDay(List<ListedExpense> page, Map<LocalDate, BigDecimal> totals) {
+        // A LinkedHashMap keeps the days in the order they come: newest first.
+        Map<LocalDate, List<ExpensePage.Item>> expensesByDay = page.stream()
+                .map(ListedExpense::item)
+                .collect(Collectors.groupingBy(ExpensePage.Item::spentOn, LinkedHashMap::new, Collectors.toList()));
 
         return expensesByDay.entrySet().stream()
                 .map(day -> new ExpensePage.Day(day.getKey(), totals.get(day.getKey()), day.getValue()))

@@ -2,7 +2,9 @@ package com.expensebot.expenses.infrastructure.web;
 
 import com.expensebot.expenses.EditExpenseCommand;
 import com.expensebot.expenses.EditExpenseUseCase;
+import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.GetMonthlySummaryUseCase;
+import com.expensebot.expenses.ListExpensesUseCase;
 import com.expensebot.expenses.MonthlySummary;
 import com.expensebot.expenses.RegisteredExpense;
 import jakarta.validation.Valid;
@@ -24,12 +26,28 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
+    private static final int MAX_LIMIT = 100;
+
     private final EditExpenseUseCase editExpense;
     private final GetMonthlySummaryUseCase getMonthlySummary;
+    private final ListExpensesUseCase listExpenses;
 
-    public ExpenseController(EditExpenseUseCase editExpense, GetMonthlySummaryUseCase getMonthlySummary) {
+    public ExpenseController(EditExpenseUseCase editExpense, GetMonthlySummaryUseCase getMonthlySummary,
+                             ListExpensesUseCase listExpenses) {
         this.editExpense = editExpense;
         this.getMonthlySummary = getMonthlySummary;
+        this.listExpenses = listExpenses;
+    }
+
+    /** @param before the {@code nextCursor} of the previous page; without it, the newest expenses */
+    @GetMapping
+    public ExpensePageResponse list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue = "30") int limit,
+                                    @RequestParam(required = false) String before) {
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Limit must be between 1 and " + MAX_LIMIT);
+        }
+        ExpenseCursor after = before == null ? null : cursor(before);
+        return ExpensePageResponse.from(listExpenses.execute(userId(jwt), limit, after));
     }
 
     /** @param month as {@code 2026-11}; without it, the current month */
@@ -47,6 +65,14 @@ public class ExpenseController {
                                   @Valid @RequestBody EditExpenseRequest request) {
         return editExpense.execute(new EditExpenseCommand(userId(jwt), id,
                 request.amount(), request.description(), request.categoryId()));
+    }
+
+    private static ExpenseCursor cursor(String text) {
+        try {
+            return ExpenseCursorText.decode(text);
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid cursor", e);
+        }
     }
 
     /**

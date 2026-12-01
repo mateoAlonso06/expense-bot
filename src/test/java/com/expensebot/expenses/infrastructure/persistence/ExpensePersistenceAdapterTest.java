@@ -1,7 +1,10 @@
 package com.expensebot.expenses.infrastructure.persistence;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.expenses.ExpenseCursor;
+import com.expensebot.expenses.ExpensePage;
 import com.expensebot.expenses.application.CategorySpending;
+import com.expensebot.expenses.application.ListedExpense;
 import com.expensebot.expenses.domain.Category;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
@@ -25,7 +28,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Currency;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -82,6 +87,24 @@ class ExpensePersistenceAdapterTest {
     private void spent(UUID owner, UUID categoryId, String amount, LocalDate spentOn) {
         var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
         adapter.save(Expense.create(owner, categoryId, money, "kiosco", spentOn, Channel.TELEGRAM, "kiosco"));
+    }
+
+    /** Stored on {@code spentOn} at an exact {@code createdAt}, the two columns that order the history. */
+    private UUID listed(UUID owner, String description, String amount, LocalDate spentOn, Instant createdAt) {
+        var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
+        var expense = Expense.create(owner, food(), money, description, spentOn, Channel.TELEGRAM, "mensaje original");
+        adapter.save(expense);
+        jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
+                OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC), expense.getId());
+        return expense.getId();
+    }
+
+    private static ExpenseCursor positionOf(ListedExpense expense) {
+        return new ExpenseCursor(expense.item().spentOn(), expense.createdAt(), expense.item().id());
+    }
+
+    private static List<UUID> ids(List<ListedExpense> expenses) {
+        return expenses.stream().map(expense -> expense.item().id()).toList();
     }
 
     private UUID food() {
@@ -274,5 +297,97 @@ class ExpensePersistenceAdapterTest {
         spent(userId, food(), "100", MONTH_START.minusDays(1));
 
         assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).isEmpty();
+    }
+
+    @Test
+    void listsTheHistoryByDateAndThenByTheTimeItWasStored() {
+        var early = listed(userId, "café", "100", DAY, NOW);
+        var late = listed(userId, "nafta", "200", DAY, NOW.plusSeconds(1));
+        // Stored last, but dated before: the date decides.
+        var backdated = listed(userId, "cine", "400", DAY.minusDays(1), NOW.plusSeconds(60));
+
+        assertThat(ids(adapter.findPage(userId, null, 10))).containsExactly(late, early, backdated);
+    }
+
+    @Test
+    void listsEveryFieldOfTheExpense() {
+        var id = listed(userId, null, "15000.50", DAY, NOW);
+
+        assertThat(adapter.findPage(userId, null, 10)).containsExactly(new ListedExpense(
+                new ExpensePage.Item(id, null, food(), "Alimentación", new BigDecimal("15000.50"),
+                        "mensaje original", DAY), NOW));
+    }
+
+    @Test
+    void continuesRightAfterTheCursor() {
+        listed(userId, "carnicería", "300", DAY, NOW.plusSeconds(1));
+        listed(userId, "nafta", "200", DAY, NOW);
+        var coffee = listed(userId, "café", "100", DAY, NOW.minusSeconds(1));
+        var cinema = listed(userId, "cine", "400", DAY.minusDays(1), NOW.plusSeconds(60));
+        var firstPage = adapter.findPage(userId, null, 2);
+
+        assertThat(ids(adapter.findPage(userId, positionOf(firstPage.getLast()), 2)))
+                .containsExactly(coffee, cinema);
+    }
+
+    @Test
+    void goesOncePerExpenseEvenWhenTheyShareTheDateAndTheTime() {
+        // Microseconds, the precision of the column: a cursor that rounded them would repeat or skip expenses.
+        var sameInstant = Instant.parse("2026-11-13T15:00:00.123456Z");
+        var stored = List.of(
+                listed(userId, "uno", "1", DAY, sameInstant),
+                listed(userId, "dos", "2", DAY, sameInstant),
+                listed(userId, "tres", "3", DAY, sameInstant));
+
+        var visited = new ArrayList<UUID>();
+        ExpenseCursor cursor = null;
+        // One call per expense and one more that finds nothing: a cursor that does not move cannot loop forever.
+        for (int call = 0; call <= stored.size(); call++) {
+            var page = adapter.findPage(userId, cursor, 1);
+            visited.addAll(ids(page));
+            cursor = page.isEmpty() ? cursor : positionOf(page.getLast());
+        }
+
+        assertThat(visited).containsExactlyInAnyOrderElementsOf(stored);
+        assertThat(adapter.findPage(userId, cursor, 1)).isEmpty();
+    }
+
+    @Test
+    void anExpenseThatArrivesBetweenPagesDoesNotMoveTheNextOne() {
+        listed(userId, "A", "500", DAY, NOW);
+        listed(userId, "B", "400", DAY.minusDays(1), NOW);
+        var c = listed(userId, "C", "300", DAY.minusDays(2), NOW);
+        var d = listed(userId, "D", "200", DAY.minusDays(3), NOW);
+        var firstPage = adapter.findPage(userId, null, 2);
+
+        listed(userId, "N", "900", DAY, NOW.plusSeconds(60));
+
+        assertThat(ids(adapter.findPage(userId, positionOf(firstPage.getLast()), 2))).containsExactly(c, d);
+    }
+
+    @Test
+    void historyLeavesOutOtherUsersBeforeAndAfterACursor() {
+        var other = anotherUser();
+        var mine = listed(userId, "café", "100", DAY, NOW);
+        listed(other, "ajeno", "900", DAY, NOW.plusSeconds(1));
+        listed(other, "ajeno", "900", DAY.minusDays(1), NOW);
+
+        var page = adapter.findPage(userId, null, 10);
+
+        assertThat(ids(page)).containsExactly(mine);
+        assertThat(adapter.findPage(userId, positionOf(page.getLast()), 10)).isEmpty();
+    }
+
+    @Test
+    void sumsEachDayOfTheUserIncludingBothEnds() {
+        spent(userId, food(), "300", DAY);
+        spent(userId, Category.OTHER_ID, "200.50", DAY);
+        spent(userId, food(), "400", DAY.minusDays(2));
+        spent(userId, food(), "1000", DAY.plusDays(1));
+        spent(userId, food(), "1000", DAY.minusDays(3));
+        spent(anotherUser(), food(), "1000", DAY);
+
+        assertThat(adapter.sumByDay(userId, DAY.minusDays(2), DAY)).containsExactlyInAnyOrderEntriesOf(Map.of(
+                DAY, new BigDecimal("500.50"), DAY.minusDays(2), new BigDecimal("400.00")));
     }
 }

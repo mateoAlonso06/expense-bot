@@ -2,6 +2,7 @@ package com.expensebot.expenses.infrastructure.persistence;
 
 import com.expensebot.accounts.Channel;
 import com.expensebot.expenses.ExpenseCursor;
+import com.expensebot.expenses.ExpensePage;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.application.ExpenseRepository;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Repository
 public class ExpensePersistenceAdapter implements ExpenseRepository {
@@ -131,14 +133,49 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                 .list();
     }
 
-    // The history queries come in the next phase, with their PostgreSQL tests.
+    // Comparing the three columns as one row means "after this position" in the same order as the ORDER BY. Seeking a
+    // position instead of skipping rows (OFFSET) neither repeats nor loses expenses when new ones arrive.
     @Override
     public List<ListedExpense> findPage(UUID userId, ExpenseCursor after, int limit) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        var query = jdbcClient
+                .sql("SELECT e.id, e.description, e.category_id, c.name AS category_name, e.amount, "
+                        + "e.original_message, e.spent_on, e.created_at "
+                        + "FROM expense e JOIN category c ON c.id = e.category_id "
+                        + "WHERE e.user_id = :userId "
+                        + (after == null ? ""
+                                : "AND (e.spent_on, e.created_at, e.id) < (:spentOn, :createdAt, :id) ")
+                        + "ORDER BY e.spent_on DESC, e.created_at DESC, e.id DESC LIMIT :limit")
+                .param("userId", userId)
+                .param("limit", limit);
+        if (after != null) {
+            query = query.param("spentOn", Date.valueOf(after.spentOn()))
+                    .param("createdAt", OffsetDateTime.ofInstant(after.createdAt(), ZoneOffset.UTC))
+                    .param("id", after.id());
+        }
+        return query.query((rs, rowNum) -> new ListedExpense(
+                        new ExpensePage.Item(
+                                rs.getObject("id", UUID.class),
+                                rs.getString("description"),
+                                rs.getObject("category_id", UUID.class),
+                                rs.getString("category_name"),
+                                rs.getBigDecimal("amount"),
+                                rs.getString("original_message"),
+                                rs.getObject("spent_on", LocalDate.class)),
+                        rs.getObject("created_at", OffsetDateTime.class).toInstant()))
+                .list();
     }
 
     @Override
     public Map<LocalDate, BigDecimal> sumByDay(UUID userId, LocalDate from, LocalDate to) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return jdbcClient
+                .sql("SELECT spent_on, SUM(amount) AS total FROM expense "
+                        + "WHERE user_id = :userId AND spent_on BETWEEN :from AND :to GROUP BY spent_on")
+                .param("userId", userId)
+                .param("from", Date.valueOf(from))
+                .param("to", Date.valueOf(to))
+                .query((rs, rowNum) -> Map.entry(
+                        rs.getObject("spent_on", LocalDate.class), rs.getBigDecimal("total")))
+                .list().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 }

@@ -77,6 +77,7 @@ Keycloak runs at `http://localhost:8081`. On startup it imports the `expense-bot
 - A client scope `expense-bot-api` that adds `expense-bot-api` to the `aud` claim of access tokens. It is a default scope of `expense-bot-web` and `expense-bot-cli`.
 - A public client `expense-bot-cli` with the password grant, to get tokens with `curl` during local development. **Local only:** never create it in a production realm. The password grant hands the user's password to the client and OAuth 2.1 removes it.
 - Google as an identity provider, configured through `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Self-registration with email and password. The email is the username. Emails are not verified because the realm has no SMTP server yet.
 
 To get the Google credentials, create an OAuth client (type *Web application*) in Google Cloud Console with this authorized redirect URI:
 
@@ -88,7 +89,7 @@ The API accepts a token only if it was issued by `http://localhost:8081/realms/e
 
 ### Getting a token for local testing
 
-The realm has no users. Create one in the admin console (`http://localhost:8081/admin`, realm `expense-bot` → *Users* → *Create user*, with an email), then set a non-temporary password in its *Credentials* tab. Users who sign in with Google have no password and cannot use this flow.
+The realm starts with no users. Register one from the login page of the web panel, or create one in the admin console (`http://localhost:8081/admin`, realm `expense-bot` → *Users* → *Create user*, with an email), then set a non-temporary password in its *Credentials* tab. Users who sign in with Google have no password and cannot use this flow.
 
 ```bash
 TOKEN=$(curl -s http://localhost:8081/realms/expense-bot/protocol/openid-connect/token \
@@ -99,12 +100,12 @@ TOKEN=$(curl -s http://localhost:8081/realms/expense-bot/protocol/openid-connect
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/categories
 ```
 
-To re-import the realm, remove only the Keycloak volume (do not use `docker compose down -v`, which also deletes Postgres data):
+To re-import the realm, remove the Keycloak volume. This deletes its users: the ones registered again get a new id (`sub`), so profiles, Telegram links and expenses in Postgres stay with the old id, and a Telegram account linked to it cannot be linked again. To start clean, stop the app and remove the Postgres volume too (this deletes all local data):
 
 ```bash
-docker compose rm -sf keycloak
-docker volume rm expense-bot_keycloak-data
-docker compose up -d keycloak
+docker compose rm -sf keycloak postgres
+docker volume rm expense-bot_keycloak-data expense-bot_postgres-data
+docker compose up -d keycloak postgres
 ```
 
 ## Observability

@@ -85,4 +85,66 @@ class TelegramUpdateMapperTest {
 
         assertThat(mapper.toIncomingMessage(update)).isEmpty();
     }
+
+    private TelegramUpdate textMessage(String text) {
+        return parse("""
+                {"update_id": 9010,
+                 "message": {"message_id": 10, "from": {"id": 42}, "text": "%s"}}""".formatted(text));
+    }
+
+    @Test
+    void turnsADeepLinkStartIntoAConversationStartWithTheCodeAsText() {
+        assertThat(mapper.toIncomingMessage(textMessage("/start K7M4-9QXT"))).hasValueSatisfying(message -> {
+            assertThat(message.conversationStart()).isTrue();
+            assertThat(message.text()).isEqualTo("K7M4-9QXT");
+            assertThat(message.eventId()).isEqualTo("9010");
+        });
+    }
+
+    @Test
+    void turnsABareStartIntoAConversationStartWithoutText() {
+        assertThat(mapper.toIncomingMessage(textMessage("/start"))).hasValueSatisfying(message -> {
+            assertThat(message.conversationStart()).isTrue();
+            assertThat(message.text()).isNull();
+        });
+    }
+
+    @Test
+    void acceptsAStartAddressedToTheBot() {
+        assertThat(mapper.toIncomingMessage(textMessage("/start@expense_bot K7M4-9QXT")))
+                .hasValueSatisfying(message -> {
+                    assertThat(message.conversationStart()).isTrue();
+                    assertThat(message.text()).isEqualTo("K7M4-9QXT");
+                });
+    }
+
+    @Test
+    void keepsARegularMessageAsWrittenAndNotAsAConversationStart() {
+        assertThat(mapper.toIncomingMessage(textMessage("K7M4-9QXT"))).hasValueSatisfying(message -> {
+            assertThat(message.conversationStart()).isFalse();
+            assertThat(message.text()).isEqualTo("K7M4-9QXT");
+        });
+    }
+
+    @Test
+    void doesNotTakeAnotherCommandThatStartsLikeStartForIt() {
+        assertThat(mapper.toIncomingMessage(textMessage("/started 500"))).hasValueSatisfying(message -> {
+            assertThat(message.conversationStart()).isFalse();
+            assertThat(message.text()).isEqualTo("/started 500");
+        });
+    }
+
+    @Test
+    void readsAPhotoCaptionThatLooksLikeStartAsARegularCaption() {
+        var update = parse("""
+                {"update_id": 9011,
+                 "message": {"message_id": 11, "from": {"id": 42},
+                             "photo": [{"file_id": "abc", "file_unique_id": "u", "width": 1, "height": 1}],
+                             "caption": "/start K7M4-9QXT"}}""");
+
+        assertThat(mapper.toIncomingMessage(update)).hasValueSatisfying(message -> {
+            assertThat(message.conversationStart()).isFalse();
+            assertThat(message.text()).isEqualTo("/start K7M4-9QXT");
+        });
+    }
 }

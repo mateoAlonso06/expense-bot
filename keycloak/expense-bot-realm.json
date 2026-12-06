@@ -3,6 +3,7 @@
   "realm": "expense-bot",
   "displayName": "Expense bot",
   "displayNameHtml": "",
+  "loginTheme": "expense-bot",
   "notBefore": 0,
   "defaultSignatureAlgorithm": "RS256",
   "revokeRefreshToken": false,

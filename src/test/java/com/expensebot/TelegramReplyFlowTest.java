@@ -37,7 +37,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -246,6 +249,20 @@ class TelegramReplyFlowTest {
         assertThat(nextReplyText()).startsWith("Registré $8.000,00 en Alimentación (");
         assertThat(expenses(userId)).isEqualTo(1);
         assertThat(pendingQuestions(userId)).isZero();
+    }
+
+    @Test
+    void aDeepLinkLinksTheAccountAndOpeningTheBotAgainNeverReachesTheModel() throws Exception {
+        long telegramUser = TELEGRAM_USER_IDS.incrementAndGet();
+        String code = requestLinkCode.execute(newUser()).code();
+
+        // What Telegram sends when the user taps "Iniciar" on https://t.me/<bot>?start=<code>
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "/start " + code);
+        assertThat(nextReplyText()).startsWith("Cuenta vinculada");
+
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "/start");
+        assertThat(nextReplyText()).startsWith("Esta cuenta ya está vinculada");
+        verify(expenseExtractor, never()).extract(anyString(), anyList());
     }
 
     @Test

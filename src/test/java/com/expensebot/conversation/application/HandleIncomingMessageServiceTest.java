@@ -41,6 +41,11 @@ class HandleIncomingMessageServiceTest {
         return new IncomingMessage(Channel.TELEGRAM, "42", "100", text, null);
     }
 
+    /** What the Telegram adapter delivers for {@code /start} or {@code /start <payload>}. */
+    private static IncomingMessage conversationStart(String payload) {
+        return new IncomingMessage(Channel.TELEGRAM, "42", "100", payload, null, true);
+    }
+
     @Test
     void confirmsALinkedAccountAndDoesNotLookTheUserUp() {
         when(linkChannelIdentity.execute(Channel.TELEGRAM, "42", "K7M4-9QXT")).thenReturn(LinkResult.LINKED);
@@ -126,6 +131,49 @@ class HandleIncomingMessageServiceTest {
         service.execute(message);
 
         verify(replyService).reply(Channel.TELEGRAM, "42", HandleIncomingMessageService.NOT_LINKED);
+        verifyNoInteractions(registerExpenseFromText);
+    }
+
+    @Test
+    void linksWithTheCodeThatCameWithAConversationStart() {
+        when(linkChannelIdentity.execute(Channel.TELEGRAM, "42", "K7M4-9QXT")).thenReturn(LinkResult.LINKED);
+
+        service.execute(conversationStart("K7M4-9QXT"));
+
+        verify(replyService).reply(Channel.TELEGRAM, "42", HandleIncomingMessageService.LINKED);
+        verifyNoInteractions(resolveChannelIdentity, registerExpenseFromText);
+    }
+
+    @Test
+    void givesTheLinkingInstructionsToAnUnlinkedUserWhoOpensTheBot() {
+        when(linkChannelIdentity.execute(Channel.TELEGRAM, "42", null)).thenReturn(LinkResult.NOT_A_CODE);
+        when(resolveChannelIdentity.execute(Channel.TELEGRAM, "42")).thenReturn(Optional.empty());
+
+        service.execute(conversationStart(null));
+
+        verify(replyService).reply(Channel.TELEGRAM, "42", HandleIncomingMessageService.NOT_LINKED);
+        verifyNoInteractions(registerExpenseFromText);
+    }
+
+    @Test
+    void tellsALinkedUserWhoOpensTheBotThatTheAccountIsLinkedWithoutAskingTheModel() {
+        when(linkChannelIdentity.execute(Channel.TELEGRAM, "42", null)).thenReturn(LinkResult.NOT_A_CODE);
+        when(resolveChannelIdentity.execute(Channel.TELEGRAM, "42")).thenReturn(Optional.of(UUID.randomUUID()));
+
+        service.execute(conversationStart(null));
+
+        verify(replyService).reply(Channel.TELEGRAM, "42", HandleIncomingMessageService.ALREADY_LINKED);
+        verifyNoInteractions(registerExpenseFromText);
+    }
+
+    @Test
+    void neverSendsAStartWhosePayloadIsNotACodeToTheModel() {
+        when(linkChannelIdentity.execute(Channel.TELEGRAM, "42", "gasté 500")).thenReturn(LinkResult.NOT_A_CODE);
+        when(resolveChannelIdentity.execute(Channel.TELEGRAM, "42")).thenReturn(Optional.of(UUID.randomUUID()));
+
+        service.execute(conversationStart("gasté 500"));
+
+        verify(replyService).reply(Channel.TELEGRAM, "42", HandleIncomingMessageService.ALREADY_LINKED);
         verifyNoInteractions(registerExpenseFromText);
     }
 }

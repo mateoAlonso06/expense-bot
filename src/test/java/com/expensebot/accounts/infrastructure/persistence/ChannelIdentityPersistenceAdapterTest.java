@@ -115,6 +115,34 @@ class ChannelIdentityPersistenceAdapterTest {
         assertThat(adapter.findUserId(Channel.WHATSAPP, externalId)).isEmpty();
     }
 
+    @Test
+    void saysAUserWhoLinkedTheChannelIsLinked() {
+        var userId = newUser();
+        adapter.saveIfAvailable(ChannelIdentity.create(userId, Channel.TELEGRAM, newExternalId()));
+
+        assertThat(adapter.isLinked(userId, Channel.TELEGRAM)).isTrue();
+    }
+
+    @Test
+    void saysAUserWhoNeverLinkedIsNotLinked() {
+        assertThat(adapter.isLinked(newUser(), Channel.TELEGRAM)).isFalse();
+    }
+
+    @Test
+    void doesNotCountAnotherUsersLink() {
+        adapter.saveIfAvailable(ChannelIdentity.create(newUser(), Channel.TELEGRAM, newExternalId()));
+
+        assertThat(adapter.isLinked(newUser(), Channel.TELEGRAM)).isFalse();
+    }
+
+    @Test
+    void doesNotCountALinkOnAnotherChannel() {
+        var userId = newUser();
+        adapter.saveIfAvailable(ChannelIdentity.create(userId, Channel.WHATSAPP, newExternalId()));
+
+        assertThat(adapter.isLinked(userId, Channel.TELEGRAM)).isFalse();
+    }
+
     private UUID newUser() {
         var userId = UUID.randomUUID();
         jdbc.update("INSERT INTO user_profile (id, email) VALUES (?, ?)", userId, userId + "@example.com");

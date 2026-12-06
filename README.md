@@ -67,7 +67,7 @@ Create a bot with `@BotFather` in Telegram and put the token it gives you in `TE
 
 In webhook mode, if `TELEGRAM_WEBHOOK_URL` or `TELEGRAM_WEBHOOK_SECRET` is missing, the app starts but logs a warning and registers nothing; with no secret the endpoint rejects every call. Run a single instance in polling mode: Telegram allows only one consumer per bot.
 
-For now, received messages are only logged: the agent that handles them is a later issue.
+To link a Telegram account, request a code from the web panel and open the bot with its deep link (`https://t.me/<bot>?start=<code>`) or send the code in the chat. Once linked, the bot reads each message as an expense.
 
 ## Keycloak
 

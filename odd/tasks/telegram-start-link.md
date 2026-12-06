@@ -37,5 +37,8 @@ Let the web panel link Telegram in one tap (deep link `https://t.me/<bot>?start=
 - T1 done and committed: full `./mvnw test` 408 run, 0 failures, 1 skipped (OpenAiConnectionTest). Also matches `/start@bot`; a caption starting with `/start` stays a caption; `/started` is not a start. Flow test covers deep link -> linked -> bare `/start` without calling the extractor.
 - T2 done and committed: `GetChannelLinkStatusUseCase` + `ChannelIdentityRepository.isLinked` (`SELECT EXISTS`, served by `UNIQUE (user_id, channel)`) + `GET /api/channel-links`. Full `./mvnw test` 418 run, 0 failures, 1 skipped. Controller test compares the JSON strictly, so any extra field fails it. Docs: `docs/diagrams/03-modules.md`.
 
-## Next step
-PR open; #55 closes on merge.
+- Merged in PR #56 (2026-12-04); #55 closed. The frontend side (expense-bot-frontend#6) merged in its PR #7, with no fallback bot username: the link screen refuses to build a t.me link without `NEXT_PUBLIC_TELEGRAM_BOT`.
+- Follow-up outside this feature: the Settings screen does not exist yet; it will show the same status through `GET /api/channel-links`.
+
+## Status
+Done.

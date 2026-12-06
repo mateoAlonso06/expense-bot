@@ -44,4 +44,17 @@ public class ChannelIdentityPersistenceAdapter implements ChannelIdentityReposit
                 .query(UUID.class)
                 .optional();
     }
+
+    // EXISTS always returns one row holding true or false, which is the yes/no answer itself: no empty result or count
+    // to translate. Served by the index behind UNIQUE (user_id, channel), which also means at most one matching row.
+    // The web panel polls this while a link code is shown.
+    @Override
+    public boolean isLinked(UUID userId, Channel channel) {
+        return jdbcClient
+                .sql("SELECT EXISTS (SELECT 1 FROM channel_identity WHERE user_id = :userId AND channel = :channel)")
+                .param("userId", userId)
+                .param("channel", channel.name())
+                .query(Boolean.class)
+                .single();
+    }
 }

@@ -17,4 +17,7 @@ public interface ChannelIdentityRepository {
 
     /** The user who linked this channel account, or empty if nobody did. */
     Optional<UUID> findUserId(Channel channel, String externalId);
+
+    /** Whether the user has linked an account on that channel. */
+    boolean isLinked(UUID userId, Channel channel);
 }

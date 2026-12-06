@@ -24,7 +24,7 @@ Let the web panel link Telegram in one tap (deep link `https://t.me/<bot>?start=
 
 ## Tasks
 - [x] T1 Adapter and conversation: `conversationStart` flag, mapper translates `/start`, routing of a start message + tests.
-- [ ] T2 Link status: use case, repository query, `GET /api/channel-links` controller + tests (incl. persistence on PostgreSQL); docs.
+- [x] T2 Link status: use case, repository query, `GET /api/channel-links` controller + tests (incl. persistence on PostgreSQL); docs.
 
 ## Acceptance criteria (from #55)
 - `/start <code>` is handled exactly like a plain code and never reaches the LLM.
@@ -35,6 +35,7 @@ Let the web panel link Telegram in one tap (deep link `https://t.me/<bot>?start=
 ## Progress
 - Branch `feat/telegram-start-link` from `main`.
 - T1 done and committed: full `./mvnw test` 408 run, 0 failures, 1 skipped (OpenAiConnectionTest). Also matches `/start@bot`; a caption starting with `/start` stays a caption; `/started` is not a start. Flow test covers deep link -> linked -> bare `/start` without calling the extractor.
+- T2 done and committed: `GetChannelLinkStatusUseCase` + `ChannelIdentityRepository.isLinked` (`SELECT EXISTS`, served by `UNIQUE (user_id, channel)`) + `GET /api/channel-links`. Full `./mvnw test` 418 run, 0 failures, 1 skipped. Controller test compares the JSON strictly, so any extra field fails it. Docs: `docs/diagrams/03-modules.md`.
 
 ## Next step
-T2.
+PR open; #55 closes on merge.

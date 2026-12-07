@@ -78,6 +78,9 @@ Keycloak runs at `http://localhost:8081`. On startup it imports the `expense-bot
 - A client scope `expense-bot-api` that adds `expense-bot-api` to the `aud` claim of access tokens. It is a default scope of `expense-bot-web` and `expense-bot-cli`.
 - A public client `expense-bot-cli` with the password grant, to get tokens with `curl` during local development. **Local only:** never create it in a production realm. The password grant hands the user's password to the client and OAuth 2.1 removes it.
 - Google as an identity provider, configured through `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- Spanish as the only locale, so Keycloak's own messages (errors, emails) match the app.
+- Refresh token rotation: each refresh token works once (`revokeRefreshToken`).
+- "Remember me" on the login page: 7 days idle / 30 days max instead of 30 minutes / 10 hours.
 - Self-registration with email and password. The email is the username. Emails are not verified because the realm has no SMTP server yet.
 
 To get the Google credentials, create an OAuth client (type *Web application*) in Google Cloud Console with this authorized redirect URI:

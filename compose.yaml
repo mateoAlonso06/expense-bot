@@ -28,6 +28,8 @@ services:
     volumes:
       - 'keycloak-data:/opt/keycloak/data'
       - './keycloak:/opt/keycloak/data/import'
+      # Login theme JAR built in expense-bot-frontend (pnpm build:theme). Empty by default: Keycloak then uses its own theme.
+      - '${KEYCLOAK_PROVIDERS_DIR:-./keycloak/providers}:/opt/keycloak/providers:ro'
 
 volumes:
   postgres-data:

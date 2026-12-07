@@ -55,6 +55,7 @@ Secrets are never committed. `.env` is ignored by git.
 | `KEYCLOAK_ADMIN_PASSWORD` | compose | `admin` | Keycloak admin password (local only) |
 | `GOOGLE_CLIENT_ID` | compose | none (required) | Google OAuth client ID used by Keycloak |
 | `GOOGLE_CLIENT_SECRET` | compose | none (required) | Google OAuth client secret used by Keycloak |
+| `KEYCLOAK_PROVIDERS_DIR` | compose | `./keycloak/providers` (empty) | Folder with the login theme JAR, mounted into `/opt/keycloak/providers` |
 
 ## Telegram
 
@@ -86,6 +87,20 @@ http://localhost:8081/realms/expense-bot/broker/google/endpoint
 ```
 
 The API accepts a token only if it was issued by `http://localhost:8081/realms/expense-bot` and its `aud` claim contains `expense-bot-api`. Tokens minted for other clients of the realm (for example `admin-cli`) answer 401.
+
+### Login theme
+
+The login, registration and password screens are a [Keycloakify](https://docs.keycloakify.dev) theme named `expense-bot`, built in the `expense-bot-frontend` repository (`apps/keycloak-theme`). The realm selects it with `loginTheme`. To load it locally, build the JAR there and point `KEYCLOAK_PROVIDERS_DIR` at its output folder:
+
+```bash
+pnpm build:theme   # in expense-bot-frontend
+```
+
+```bash
+KEYCLOAK_PROVIDERS_DIR=../expense-bot-front/apps/keycloak-theme/dist_keycloak
+```
+
+Restart Keycloak after each build (`docker compose up -d --force-recreate keycloak`): it loads providers on startup. Without the JAR, Keycloak logs `Failed to find LOGIN theme expense-bot` and uses its built-in theme. An existing realm is not re-imported, so set the theme once in the admin console (*Realm settings* → *Themes* → *Login theme*). In production the JAR is copied into a custom Keycloak image instead (see #50).
 
 ### Getting a token for local testing
 

@@ -51,6 +51,11 @@ conversation:
     # how far back a chat correction ("no, eran 15500") looks for the expense it changes, counted from when it was
     # stored; older expenses are edited from the web panel
     window: 30m
+  llm-quota:
+    # messages per user and day that may reach the LLM (each one costs two model calls); the day is the calendar day
+    # in time-zone, so the quota renews at midnight there
+    daily-limit: 50
+    time-zone: America/Argentina/Buenos_Aires
 
 telegram:
   # webhook (prod) or polling (dev); polling needs TELEGRAM_BOT_TOKEN

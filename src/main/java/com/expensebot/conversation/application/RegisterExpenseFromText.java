@@ -42,12 +42,14 @@ class RegisterExpenseFromText {
     static final String ASK_AMOUNT = "¿Cuánto gastaste en %s?";
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
+    static final String OVER_QUOTA = "Llegaste al límite de %d mensajes por hoy. Se renueva a las 00:00.";
 
     private final ListCategoriesUseCase listCategories;
     private final RegisterExpenseUseCase registerExpense;
     private final ExpenseExtractor expenseExtractor;
     private final PendingClarificationRepository pendingClarifications;
     private final CorrectRecentExpense correctRecentExpense;
+    private final LlmUsageQuota llmUsageQuota;
     private final Clock clock;
     private final Duration clarificationTtl;
 
@@ -56,6 +58,7 @@ class RegisterExpenseFromText {
                             ExpenseExtractor expenseExtractor,
                             PendingClarificationRepository pendingClarifications,
                             CorrectRecentExpense correctRecentExpense,
+                            LlmUsageQuota llmUsageQuota,
                             Clock clock,
                             @Value("${conversation.clarification.ttl:10m}") Duration clarificationTtl) {
         this.listCategories = listCategories;
@@ -63,6 +66,7 @@ class RegisterExpenseFromText {
         this.expenseExtractor = expenseExtractor;
         this.pendingClarifications = pendingClarifications;
         this.correctRecentExpense = correctRecentExpense;
+        this.llmUsageQuota = llmUsageQuota;
         this.clock = clock;
         this.clarificationTtl = clarificationTtl;
     }
@@ -74,6 +78,11 @@ class RegisterExpenseFromText {
         String text = message.text();
         if (text == null || text.isBlank()) {
             return ONLY_TEXT; // photos and voice notes come later
+        }
+        // Checked before anything else: a message over the quota does no other work and never reaches the LLM.
+        if (!llmUsageQuota.tryConsume(userId)) {
+            log.info("LLM quota reached channel={} eventId={}", message.channel(), message.eventId());
+            return OVER_QUOTA.formatted(llmUsageQuota.dailyLimit());
         }
 
         Instant now = clock.instant();

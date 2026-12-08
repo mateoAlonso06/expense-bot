@@ -1,13 +1,56 @@
 # expense-bot
 
-Expense-tracking bot. Users log expenses through Telegram using natural language, receipt photos or voice notes; an AI agent extracts and categorizes them. A separate web panel shows history, dashboards and limits.
+An expense tracker you talk to. You write to a Telegram bot in plain Spanish ("gasté 6 lucas en comida para el gato") and an LLM turns the message into an expense: amount, description and category. A web panel shows the history and lets you edit it.
 
-## Requirements
+Built with **Java 21, Spring Boot and Spring AI**, on PostgreSQL and Keycloak. The web panel lives in a separate repository.
+
+<!-- Demo: drag the demo video into this file in the GitHub editor; GitHub uploads it and renders a player here. -->
+
+## What it does today
+
+- **Register an expense from a chat message.** Slang and rough amounts are fine ("6 lucas", "al rededor de 20000"). The category is inferred; when in doubt it falls back to *Other* instead of asking.
+- **Ask when the amount is missing or ambiguous.** "compré una torta" gets "¿Cuánto gastaste en una torta?", and the next message completes it.
+- **Correct a recent expense from the chat.** "en realidad eran 4500" fixes the last one; "la nafta eran 3500" fixes the one that matches.
+- **Web panel.** Sign in with email or Google (Keycloak), see expenses by day with a monthly summary, edit amount, description or category, and link Telegram in one tap.
+
+**Next:** deploy (#50), voice notes (#17), receipt photos (#16), asking the bot about your spending (#40), monthly limits per category (#20), WhatsApp (#27).
+
+## Design decisions
+
+**The model reads, the domain decides.** The LLM never writes to the database. Spring AI's structured output (`.entity(...)`) maps each answer to a typed record, and the result is a sealed type ([`Extraction`](src/main/java/com/expensebot/conversation/application/Extraction.java)): a clear amount, a missing one, an ambiguous one, a correction, or nothing readable. Only the first becomes an expense; for the others the bot asks or explains. Each message takes two calls: a small intent classifier (new expense or correction), then a reading with a prompt focused on that intent.
+
+**The LLM is measured, not trusted.** The extractor sits behind a port ([`ExpenseExtractor`](src/main/java/com/expensebot/conversation/application/ExpenseExtractor.java)), so it can be run alone against a labeled dataset of 54 messages. The latest recorded run (gpt-4o-mini) gets 100% of the amounts and 85.1% of the categories right. A prompt or model change is compared with these numbers before it ships ([history](eval/extraction/HISTORY.md)). At runtime, every LLM call is measured in latency and tokens per use case ([observability](docs/observability.md)).
+
+**A message is processed once.** Telegram retries a webhook delivery that does not get a 2xx answer. Each incoming update is recorded with `INSERT ... ON CONFLICT DO NOTHING` on `(channel, event_id)`, so a retry, even a concurrent one, never creates a second expense ([`ProcessedMessagePersistenceAdapter`](src/main/java/com/expensebot/channels/infrastructure/persistence/ProcessedMessagePersistenceAdapter.java)).
+
+**Channels are adapters.** The domain never sees a Telegram type. A channel turns its messages into a channel-agnostic command and implements a reply port, so WhatsApp is one more adapter. Telegram runs with long polling locally and with a webhook in production, never both.
+
+**A modular monolith with enforced boundaries.** Five modules (`accounts`, `expenses`, `conversation`, `channels`, `budgets`), each hexagonal inside (`domain`, `application`, `infrastructure`). Modules talk only through each other's public API and reference each other by id. [`ArchitectureTest`](src/test/java/com/expensebot/ArchitectureTest.java) (ArchUnit) fails the build when a rule is broken.
+
+```mermaid
+flowchart LR
+    TG["Telegram"] --> CH["channels<br/>adapters, dedupe"]
+    CH --> CONV["conversation<br/>LLM extraction, clarifications, corrections"]
+    CONV --> ACC["accounts<br/>profiles, channel links"]
+    CONV --> EXP["expenses<br/>expenses, categories"]
+    WEB["web panel"] --> ACC
+    WEB --> EXP
+```
+
+More diagrams: [modules](docs/diagrams/03-modules.md), [data model](docs/diagrams/01-entity-relationship.md), [infrastructure](docs/diagrams/02-infrastructure.md).
+
+## Stack
+
+Java 21 · Spring Boot 4 · Spring AI 2 (OpenAI) · PostgreSQL + Flyway · Spring Security (OAuth2 resource server) + Keycloak · Micrometer, Prometheus and OpenTelemetry · Testcontainers · ArchUnit
+
+## Running locally
+
+### Requirements
 
 - JDK 21
 - Docker and Docker Compose
 
-## Local setup
+### Local setup
 
 1. Copy the example environment file and fill in the values:
 

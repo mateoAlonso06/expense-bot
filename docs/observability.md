@@ -33,3 +33,19 @@ sum by (expensebot_use_case) (increase(gen_ai_client_token_usage_total{gen_ai_to
 ```
 
 Prompt and completion content is never attached to metrics or traces.
+
+## LLM quota
+
+Each linked user may send `conversation.llm-quota.daily-limit` messages per calendar day (in `conversation.llm-quota.time-zone`) to the LLM. A message over the quota is answered with a fixed text and makes no model call.
+
+| Metric | Type | What it measures |
+|---|---|---|
+| `expensebot_llm_quota_rejected_total` | counter | Messages not sent to the LLM because the user reached the daily quota |
+
+It has no user tag (one series per user would grow without bound); the log line `LLM quota reached` names the channel and event.
+
+```promql
+# messages rejected by the quota, last 24 hours
+increase(expensebot_llm_quota_rejected_total[24h])
+```
+

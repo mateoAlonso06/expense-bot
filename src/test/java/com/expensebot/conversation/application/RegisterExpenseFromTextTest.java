@@ -30,6 +30,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -56,13 +57,17 @@ class RegisterExpenseFromTextTest {
     private PendingClarificationRepository pendingClarifications;
     @Mock
     private CorrectRecentExpense correctRecentExpense;
+    @Mock
+    private LlmUsageQuota llmUsageQuota;
 
     private RegisterExpenseFromText registerExpenseFromText;
 
     @BeforeEach
     void createTheService() {
+        // Every test runs under the quota unless it says otherwise; lenient because some tests stop before the check.
+        lenient().when(llmUsageQuota.tryConsume(USER_ID)).thenReturn(true);
         registerExpenseFromText = new RegisterExpenseFromText(listCategories, registerExpense, expenseExtractor,
-                pendingClarifications, correctRecentExpense, Clock.fixed(NOW, ZoneOffset.UTC), TTL);
+                pendingClarifications, correctRecentExpense, llmUsageQuota, Clock.fixed(NOW, ZoneOffset.UTC), TTL);
     }
 
     private static IncomingMessage telegram(String text) {
@@ -293,7 +298,7 @@ class RegisterExpenseFromTextTest {
         var message = new IncomingMessage(Channel.TELEGRAM, "42", "101", null, List.of(photo));
 
         assertThat(registerExpenseFromText.replyTo(USER_ID, message)).isEqualTo(RegisterExpenseFromText.ONLY_TEXT);
-        verifyNoInteractions(listCategories, expenseExtractor, registerExpense, pendingClarifications);
+        verifyNoInteractions(listCategories, expenseExtractor, registerExpense, pendingClarifications, llmUsageQuota);
     }
 
     @Test
@@ -337,5 +342,17 @@ class RegisterExpenseFromTextTest {
         assertThat(reply).isEqualTo("No entendí el monto. ¿Cuánto gastaste en almuerzo?");
         verifyNoInteractions(correctRecentExpense, registerExpense);
         verify(pendingClarifications, never()).delete(any(), any());
+    }
+
+    @Test
+    void overTheQuotaTheMessageNeverReachesTheModel() {
+        when(llmUsageQuota.tryConsume(USER_ID)).thenReturn(false);
+        when(llmUsageQuota.dailyLimit()).thenReturn(50);
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("$15.000 carnicería"));
+
+        assertThat(reply).isEqualTo("Llegaste al límite de 50 mensajes por hoy. Se renueva a las 00:00.");
+        verifyNoInteractions(expenseExtractor, listCategories, pendingClarifications, registerExpense,
+                correctRecentExpense);
     }
 }

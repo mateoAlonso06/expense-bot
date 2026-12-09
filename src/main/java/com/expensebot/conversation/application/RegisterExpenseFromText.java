@@ -42,6 +42,9 @@ class RegisterExpenseFromText {
     static final String ASK_AMOUNT = "¿Cuánto gastaste en %s?";
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
+    // Names what was stored, like the correction reply: an answer to a question ("2000") must read as that expense.
+    static final String REGISTERED = "Registré %s: %s.";
+    static final String REGISTERED_WITHOUT_DESCRIPTION = "Registré %s.";
 
     private final ListCategoriesUseCase listCategories;
     private final RegisterExpenseUseCase registerExpense;
@@ -178,6 +181,14 @@ class RegisterExpenseFromText {
         return ASK_WHICH_AMOUNT.formatted(options);
     }
 
+    /** "Registré torta de coco: $2.000,00 en Otros (09/12/2026)." */
+    private static String registeredText(RegisteredExpense stored) {
+        if (stored.description() == null) {
+            return REGISTERED_WITHOUT_DESCRIPTION.formatted(ExpenseText.summary(stored));
+        }
+        return REGISTERED.formatted(stored.description(), ExpenseText.summary(stored));
+    }
+
     /**
      * @return the summary for the user, or empty when the expense rules reject what was read
      */
@@ -187,7 +198,7 @@ class RegisterExpenseFromText {
         try {
             RegisteredExpense stored = registerExpense.execute(new RegisterExpenseCommand(userId, draft.amount(),
                     draft.description(), categoryId, null, message.channel(), originalMessage));
-            return Optional.of("Registré " + ExpenseText.summary(stored) + ".");
+            return Optional.of(registeredText(stored));
         } catch (IllegalArgumentException e) {
             // The model read something the expense rules reject (for example a zero amount or too many decimals).
             // The use case also throws this for an unknown category, which only happens if the category was deleted

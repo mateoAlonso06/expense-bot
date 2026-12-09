@@ -79,9 +79,13 @@ class RegisterExpenseFromTextTest {
         when(expenseExtractor.extract(any(), any())).thenReturn(extraction);
     }
 
+    /** The stored expense echoes the description it was given, as the real use case does. */
     private void storingAnswers(String amount, String categoryName) {
-        when(registerExpense.execute(any())).thenReturn(new RegisteredExpense(UUID.randomUUID(),
-                new BigDecimal(amount), "ARS", null, categoryName, LocalDate.of(2026, 11, 19)));
+        when(registerExpense.execute(any())).thenAnswer(invocation -> {
+            RegisterExpenseCommand command = invocation.getArgument(0);
+            return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", command.description(),
+                    categoryName, LocalDate.of(2026, 11, 19));
+        });
     }
 
     private void waitingFor(PendingClarification question) {
@@ -127,7 +131,17 @@ class RegisterExpenseFromTextTest {
         assertThat(command.spentOn()).isNull();
         assertThat(command.sourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(command.originalMessage()).isEqualTo("$15.000 carnicería");
-        assertThat(reply).isEqualTo("Registré $15.000,00 en Alimentación (14/11/2026).");
+        assertThat(reply).isEqualTo("Registré carnicería: $15.000,00 en Alimentación (14/11/2026).");
+    }
+
+    @Test
+    void aReplyWithoutDescriptionOnlySummarizesTheExpense() {
+        extractorReads(new Extraction.Found(new ExpenseDraft(new BigDecimal("3000"), null, null)));
+        storingAnswers("3000.00", "Otros");
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("gasté 3000"));
+
+        assertThat(reply).isEqualTo("Registré $3.000,00 en Otros (19/11/2026).");
     }
 
     @Test
@@ -189,7 +203,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.description()).isEqualTo("almuerzo");
         assertThat(command.categoryId()).isEqualTo(FOOD_ID);
         assertThat(command.originalMessage()).isEqualTo("almuerzo con el equipo");
-        assertThat(reply).isEqualTo("Registré $8.000,00 en Alimentación (19/11/2026).");
+        assertThat(reply).isEqualTo("Registré almuerzo: $8.000,00 en Alimentación (19/11/2026).");
         verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
     }
 
@@ -312,7 +326,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.amount()).isEqualByComparingTo("15000");
         assertThat(command.description()).isEqualTo("almuerzo");
         assertThat(command.originalMessage()).isEqualTo("almuerzo con el equipo");
-        assertThat(reply).isEqualTo("Registré $15.000,00 en Alimentación (19/11/2026).");
+        assertThat(reply).isEqualTo("Registré almuerzo: $15.000,00 en Alimentación (19/11/2026).");
         verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
         verifyNoInteractions(correctRecentExpense);
     }

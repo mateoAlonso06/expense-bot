@@ -42,6 +42,9 @@ class RegisterExpenseFromText {
     static final String ASK_AMOUNT = "¿Cuánto gastaste en %s?";
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
+    // Names what was stored, like the correction reply: an answer to a question ("2000") must read as that expense.
+    static final String REGISTERED = "Registré %s: %s.";
+    static final String REGISTERED_WITHOUT_DESCRIPTION = "Registré %s.";
     static final String OVER_QUOTA = "Llegaste al límite de %d mensajes por hoy. Se renueva a las 00:00.";
 
     private final ListCategoriesUseCase listCategories;
@@ -113,7 +116,8 @@ class RegisterExpenseFromText {
                               List<CategoryView> categories, Instant now) {
         Instant questionExpiresAt = now.plus(clarificationTtl);
         return switch (extraction) {
-            case Extraction.Found found -> storeNew(found, userId, message, categories);
+            case Extraction.Found(ExpenseDraft draft) ->
+                    store(userId, message, draft, message.text(), categories).orElse(REPHRASE);
             case Extraction.MissingAmount missing when missing.describesAPurchase() -> {
                 PendingClarification question = PendingClarification.missingAmount(userId, message.channel(),
                         message.text(), missing.description(), missing.categoryName(), questionExpiresAt);
@@ -131,11 +135,6 @@ class RegisterExpenseFromText {
             case Extraction.MissingAmount missing -> REPHRASE;
             case Extraction.Unreadable unreadable -> REPHRASE;
         };
-    }
-
-    private String storeNew(Extraction.Found found, UUID userId, IncomingMessage message,
-                            List<CategoryView> categories) {
-        return store(userId, message, found.draft(), message.text(), categories).orElse(REPHRASE);
     }
 
     /**
@@ -170,13 +169,17 @@ class RegisterExpenseFromText {
         return ASK_AGAIN + questionText(question);
     }
 
-    /** Remembers the question until the user answers (or it expires) and returns its text. */
+    /**
+     * Remembers the question until the user answers (or it expires) and returns its text.
+     */
     private String saveAndAsk(PendingClarification question) {
         pendingClarifications.save(question);
         return questionText(question);
     }
 
-    /** "¿Cuánto gastaste en café?" or "¿Fueron $5.000 o $3.000?". */
+    /**
+     * "¿Cuánto gastaste en café?" or "¿Fueron $5.000 o $3.000?".
+     */
     private static String questionText(PendingClarification clarification) {
         if (!clarification.isAmbiguous()) {
             return ASK_AMOUNT.formatted(clarification.getDescription());
@@ -196,7 +199,7 @@ class RegisterExpenseFromText {
         try {
             RegisteredExpense stored = registerExpense.execute(new RegisterExpenseCommand(userId, draft.amount(),
                     draft.description(), categoryId, null, message.channel(), originalMessage));
-            return Optional.of("Registré " + ExpenseText.summary(stored) + ".");
+            return Optional.of(registeredText(stored));
         } catch (IllegalArgumentException e) {
             // The model read something the expense rules reject (for example a zero amount or too many decimals).
             // The use case also throws this for an unknown category, which only happens if the category was deleted
@@ -206,4 +209,15 @@ class RegisterExpenseFromText {
             return Optional.empty();
         }
     }
+
+    /**
+     * "Registré torta de coco: $2.000,00 en Otros (09/12/2026)."
+     */
+    private static String registeredText(RegisteredExpense stored) {
+        if (stored.description() == null) {
+            return REGISTERED_WITHOUT_DESCRIPTION.formatted(ExpenseText.summary(stored));
+        }
+        return REGISTERED.formatted(stored.description(), ExpenseText.summary(stored));
+    }
+
 }

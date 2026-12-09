@@ -20,9 +20,9 @@ Every text message from a linked user costs two paid LLM calls (classify the int
 - Effective TDD: off (no project/session setting enables it); ordinary checks per phase. Runner: `./mvnw test` with JDK 21.
 
 ## Tasks
-- [ ] P1 Quota rule in the use case: `LlmUsageRepository` port, `LlmUsageQuota` (day in zone, limit check), check in `replyTo`, config; unit tests with an in-memory fake.
-- [ ] P2 PostgreSQL adapter: Flyway `V8__create_llm_usage_table.sql`, `JdbcClient` atomic upsert; test on real PostgreSQL (Testcontainers).
-- [ ] P3 Metric: counter of messages rejected by the limit; docs.
+- [x] P1 Quota rule in the use case: `LlmUsageRepository` port, `LlmUsageQuota` (day in zone, limit check), check in `replyTo`, config; unit tests with an in-memory fake.
+- [x] P2 PostgreSQL adapter: Flyway `V8__create_llm_usage_table.sql`, `JdbcClient` atomic upsert; test on real PostgreSQL (Testcontainers).
+- [x] P3 Metric: counter of messages rejected by the limit; docs.
 
 ## Acceptance criteria (from #49)
 - A user under the quota: the message is processed as today.
@@ -35,4 +35,7 @@ Every text message from a linked user costs two paid LLM calls (classify the int
 Branch `feat/llm-usage-limit` from `main` (`f3f4c5e`).
 P1 written (not committed, not checked off): `LlmUsageRepository` port, `LlmUsageQuota` (`@Component`, limit and zone via `@Value`, limit < 1 rejected), check in `replyTo` right after the empty-text check (reply `OVER_QUOTA`), `conversation.llm-quota.daily-limit: 50` and `time-zone` in `application.yaml`. Tests: `LlmUsageQuotaTest` (4, in-memory fake), `RegisterExpenseFromTextTest` (18, new over-quota case; quota stubbed `lenient` to allow in `@BeforeEach`). Full suite: 423 run, 19 errors, 1 skipped: all in the 4 `@SpringBootTest` classes (`ExpenseBotApplicationTests`, `ExpenseHistoryFlowTest`, `LlmMetricsFlowTest`, `TelegramReplyFlowTest`), cause `No qualifying bean of type LlmUsageRepository` (no adapter until P2). Unit and architecture tests pass.
 P2 written (not committed): `V8__create_llm_usage_table.sql` (PK `(user_id, period_start)`, FK to `user_profile`, audit columns), `LlmUsagePersistenceAdapter` (`JdbcClient`, one `INSERT ... ON CONFLICT DO UPDATE ... RETURNING count`). `LlmUsagePersistenceAdapterTest` (4, PostgreSQL 17 Testcontainers): counts 1..n, new day starts at 1, per user, 20 concurrent increments get 1..20 with no repeats (test non-transactional so threads see the committed user). Mutation check: a racy read-add-write adapter makes the concurrency test fail; restored. Full suite: 427 run, 0 failures, 0 errors, 1 skipped (opt-in `OpenAiConnectionTest`).
-Next: user review of P1+P2, commit each phase separately, then P3.
+P1+P2 committed together as `580f6d0` (P1 alone would leave the suite red).
+P3 written (not committed): counter `expensebot.llm.quota.rejected` (Prometheus `expensebot_llm_quota_rejected_total`) registered in `LlmUsageQuota` with an injected `MeterRegistry`, no user tag (cardinality), incremented only on rejection. Tests: `LlmUsageQuotaTest.countsOnlyTheRejectedMessages` (`SimpleMeterRegistry`), `LlmMetricsFlowTest.theQuotaRejectionCounterIsExposedFromStartup` (name in the real scrape, 0.0 at startup). Docs: `docs/observability.md` "LLM quota" section, one README line. Full suite: 429 run, 0 failures, 1 skipped.
+P3 committed (see git log).
+Next: PR closing #49.

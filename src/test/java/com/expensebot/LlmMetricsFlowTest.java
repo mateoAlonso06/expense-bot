@@ -79,6 +79,17 @@ class LlmMetricsFlowTest {
         }
     }
 
+    @Test
+    void theQuotaRejectionCounterIsExposedFromStartup() throws Exception {
+        String scrape = mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        // Registered when the app starts, so a dashboard sees 0 before the first rejection instead of no data.
+        assertThat(scrape.lines().filter(line -> line.startsWith("expensebot_llm_quota_rejected_total")))
+                .singleElement().asString().endsWith(" 0.0");
+    }
+
     /** The scrape line of a metric with the given tags (name, tags and value), e.g. {@code name{tag="value"} 1}. */
     private static String metric(String scrape, String name, String... tags) {
         return scrape.lines()

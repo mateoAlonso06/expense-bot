@@ -107,7 +107,8 @@ class RegisterExpenseFromText {
                               List<CategoryView> categories, Instant now) {
         Instant questionExpiresAt = now.plus(clarificationTtl);
         return switch (extraction) {
-            case Extraction.Found found -> storeNew(found, userId, message, categories);
+            case Extraction.Found found -> store(userId, message, found.draft(), message.text(), categories)
+                    .orElse(REPHRASE);
             case Extraction.MissingAmount missing when missing.describesAPurchase() -> {
                 PendingClarification question = PendingClarification.missingAmount(userId, message.channel(),
                         message.text(), missing.description(), missing.categoryName(), questionExpiresAt);
@@ -125,11 +126,6 @@ class RegisterExpenseFromText {
             case Extraction.MissingAmount missing -> REPHRASE;
             case Extraction.Unreadable unreadable -> REPHRASE;
         };
-    }
-
-    private String storeNew(Extraction.Found found, UUID userId, IncomingMessage message,
-                            List<CategoryView> categories) {
-        return store(userId, message, found.draft(), message.text(), categories).orElse(REPHRASE);
     }
 
     /**
@@ -164,13 +160,17 @@ class RegisterExpenseFromText {
         return ASK_AGAIN + questionText(question);
     }
 
-    /** Remembers the question until the user answers (or it expires) and returns its text. */
+    /**
+     * Remembers the question until the user answers (or it expires) and returns its text.
+     */
     private String saveAndAsk(PendingClarification question) {
         pendingClarifications.save(question);
         return questionText(question);
     }
 
-    /** "¿Cuánto gastaste en café?" or "¿Fueron $5.000 o $3.000?". */
+    /**
+     * "¿Cuánto gastaste en café?" or "¿Fueron $5.000 o $3.000?".
+     */
     private static String questionText(PendingClarification clarification) {
         if (!clarification.isAmbiguous()) {
             return ASK_AMOUNT.formatted(clarification.getDescription());
@@ -179,14 +179,6 @@ class RegisterExpenseFromText {
                 .toList();
         String options = String.join(", ", amounts.subList(0, amounts.size() - 1)) + " o " + amounts.getLast();
         return ASK_WHICH_AMOUNT.formatted(options);
-    }
-
-    /** "Registré torta de coco: $2.000,00 en Otros (09/12/2026)." */
-    private static String registeredText(RegisteredExpense stored) {
-        if (stored.description() == null) {
-            return REGISTERED_WITHOUT_DESCRIPTION.formatted(ExpenseText.summary(stored));
-        }
-        return REGISTERED.formatted(stored.description(), ExpenseText.summary(stored));
     }
 
     /**
@@ -208,4 +200,15 @@ class RegisterExpenseFromText {
             return Optional.empty();
         }
     }
+
+    /**
+     * "Registré torta de coco: $2.000,00 en Otros (09/12/2026)."
+     */
+    private static String registeredText(RegisteredExpense stored) {
+        if (stored.description() == null) {
+            return REGISTERED_WITHOUT_DESCRIPTION.formatted(ExpenseText.summary(stored));
+        }
+        return REGISTERED.formatted(stored.description(), ExpenseText.summary(stored));
+    }
+
 }

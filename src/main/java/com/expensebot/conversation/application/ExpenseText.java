@@ -16,14 +16,17 @@ final class ExpenseText {
     private ExpenseText() {
     }
 
-    /** "$15.000,00 en Alimentación (14/11/2026)": always two decimals, so a wrong amount is easy to spot. */
+    /**
+     * "💰 $15.000,00 · 🏷️ Alimentación · 📅 14/11/2026": the line under a reply's title. Always two decimals, so a
+     * wrong amount is easy to spot. Emojis are plain text: every channel shows them without a formatting mode.
+     */
     static String summary(RegisteredExpense expense) {
         // A new NumberFormat per call: the class is not thread-safe, so a shared static instance would be a bug.
         NumberFormat amount = NumberFormat.getNumberInstance(ARGENTINA);
         amount.setMinimumFractionDigits(2);
         amount.setMaximumFractionDigits(2);
         String symbol = Currency.getInstance(expense.currency()).getSymbol(ARGENTINA);
-        return "%s%s en %s (%s)".formatted(symbol, amount.format(expense.amount()), expense.categoryName(),
+        return "💰 %s%s · 🏷️ %s · 📅 %s".formatted(symbol, amount.format(expense.amount()), expense.categoryName(),
                 DATE.format(expense.spentOn()));
     }
 

@@ -131,7 +131,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.spentOn()).isNull();
         assertThat(command.sourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(command.originalMessage()).isEqualTo("$15.000 carnicería");
-        assertThat(reply).isEqualTo("Registré carnicería: $15.000,00 en Alimentación (14/11/2026).");
+        assertThat(reply).isEqualTo("✅ Registré carnicería\n💰 $15.000,00 · 🏷️ Alimentación · 📅 14/11/2026");
     }
 
     @Test
@@ -141,7 +141,7 @@ class RegisterExpenseFromTextTest {
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("gasté 3000"));
 
-        assertThat(reply).isEqualTo("Registré $3.000,00 en Otros (19/11/2026).");
+        assertThat(reply).isEqualTo("✅ Registré el gasto\n💰 $3.000,00 · 🏷️ Otros · 📅 19/11/2026");
     }
 
     @Test
@@ -203,7 +203,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.description()).isEqualTo("almuerzo");
         assertThat(command.categoryId()).isEqualTo(FOOD_ID);
         assertThat(command.originalMessage()).isEqualTo("almuerzo con el equipo");
-        assertThat(reply).isEqualTo("Registré almuerzo: $8.000,00 en Alimentación (19/11/2026).");
+        assertThat(reply).isEqualTo("✅ Registré almuerzo\n💰 $8.000,00 · 🏷️ Alimentación · 📅 19/11/2026");
         verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
     }
 
@@ -326,7 +326,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.amount()).isEqualByComparingTo("15000");
         assertThat(command.description()).isEqualTo("almuerzo");
         assertThat(command.originalMessage()).isEqualTo("almuerzo con el equipo");
-        assertThat(reply).isEqualTo("Registré almuerzo: $15.000,00 en Alimentación (19/11/2026).");
+        assertThat(reply).isEqualTo("✅ Registré almuerzo\n💰 $15.000,00 · 🏷️ Alimentación · 📅 19/11/2026");
         verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
         verifyNoInteractions(correctRecentExpense);
     }

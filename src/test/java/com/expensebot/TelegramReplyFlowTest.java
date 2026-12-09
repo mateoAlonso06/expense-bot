@@ -119,7 +119,7 @@ class TelegramReplyFlowTest {
         assertThat(nextReplyText()).startsWith("Cuenta vinculada");
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "gasté 500 en el super");
-        assertThat(nextReplyText()).startsWith("Registré súper: $500,00 en Alimentación (");
+        assertThat(nextReplyText()).startsWith("✅ Registré súper\n💰 $500,00 · 🏷️ Alimentación · 📅 ");
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM expense e JOIN category c ON c.id = e.category_id
                 WHERE e.user_id = ? AND e.amount = 500.00 AND c.name = 'Alimentación'""",
@@ -156,7 +156,7 @@ class TelegramReplyFlowTest {
         assertThat(pendingQuestions(userId)).isEqualTo(1);
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "8000");
-        assertThat(nextReplyText()).startsWith("Registré almuerzo: $8.000,00 en Alimentación (");
+        assertThat(nextReplyText()).startsWith("✅ Registré almuerzo\n💰 $8.000,00 · 🏷️ Alimentación · 📅 ");
         // what was bought and the original message come from the first message, the amount from the answer
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM expense e JOIN category c ON c.id = e.category_id
@@ -181,7 +181,7 @@ class TelegramReplyFlowTest {
         assertThat(expenses(userId)).isZero();
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "5000");
-        assertThat(nextReplyText()).startsWith("Registré super: $5.000,00 en Alimentación (");
+        assertThat(nextReplyText()).startsWith("✅ Registré super\n💰 $5.000,00 · 🏷️ Alimentación · 📅 ");
         assertThat(jdbc.queryForObject("SELECT amount FROM expense WHERE user_id = ?", BigDecimal.class, userId))
                 .isEqualByComparingTo("5000");
         assertThat(pendingQuestions(userId)).isZero();
@@ -197,10 +197,10 @@ class TelegramReplyFlowTest {
                 .thenReturn(new Extraction.Correction(new BigDecimal("5500"), null, null, null));
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "nafta 5000");
-        assertThat(nextReplyText()).startsWith("Registré nafta: $5.000,00 en Transporte (");
+        assertThat(nextReplyText()).startsWith("✅ Registré nafta\n💰 $5.000,00 · 🏷️ Transporte · 📅 ");
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "no, eran 5500");
-        assertThat(nextReplyText()).startsWith("Corregí nafta: $5.500,00 en Transporte (");
+        assertThat(nextReplyText()).startsWith("✏️ Corregí nafta\n💰 $5.500,00 · 🏷️ Transporte · 📅 ");
         // the same expense changed: no second one was stored
         assertThat(expenses(userId)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT amount FROM expense WHERE user_id = ?", BigDecimal.class, userId))
@@ -218,9 +218,9 @@ class TelegramReplyFlowTest {
         when(expenseExtractor.extract(eq("la nafta eran 3500"), anyList()))
                 .thenReturn(new Extraction.Correction(new BigDecimal("3500"), null, null, "la nafta"));
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "nafta YPF 5000");
-        assertThat(nextReplyText()).startsWith("Registré");
+        assertThat(nextReplyText()).startsWith("✅ Registré");
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "nafta Shell 4000");
-        assertThat(nextReplyText()).startsWith("Registré");
+        assertThat(nextReplyText()).startsWith("✅ Registré");
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "la nafta eran 3500");
 
@@ -246,7 +246,7 @@ class TelegramReplyFlowTest {
         assertThat(nextReplyText()).isEqualTo("¿Cuánto gastaste en almuerzo?");
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "eran 8000");
-        assertThat(nextReplyText()).startsWith("Registré almuerzo: $8.000,00 en Alimentación (");
+        assertThat(nextReplyText()).startsWith("✅ Registré almuerzo\n💰 $8.000,00 · 🏷️ Alimentación · 📅 ");
         assertThat(expenses(userId)).isEqualTo(1);
         assertThat(pendingQuestions(userId)).isZero();
     }

@@ -101,7 +101,7 @@ class CorrectRecentExpenseTest {
         assertThat(command.amount()).isEqualByComparingTo("15500");
         assertThat(command.description()).isNull();
         assertThat(command.categoryId()).isNull();
-        assertThat(reply).isEqualTo("Corregí carnicería: $15.500,00 en Alimentación (25/11/2026).");
+        assertThat(reply).isEqualTo("✏️ Corregí carnicería\n💰 $15.500,00 · 🏷️ Alimentación · 📅 25/11/2026");
     }
 
     @Test
@@ -112,7 +112,7 @@ class CorrectRecentExpenseTest {
         String reply = reply(correction(null, null, "ocio", null));
 
         assertThat(editCommand().categoryId()).isEqualTo(FUN_ID);
-        assertThat(reply).isEqualTo("Corregí carnicería: $15.000,00 en Ocio (25/11/2026).");
+        assertThat(reply).isEqualTo("✏️ Corregí carnicería\n💰 $15.000,00 · 🏷️ Ocio · 📅 25/11/2026");
     }
 
     @Test
@@ -125,7 +125,7 @@ class CorrectRecentExpenseTest {
         String reply = reply(correction("3500", null, null, "la NAFTA"));
 
         assertThat(editCommand().expenseId()).isEqualTo(fuel.id());
-        assertThat(reply).isEqualTo("Corregí Nafta YPF: $3.500,00 en Transporte (25/11/2026).");
+        assertThat(reply).isEqualTo("✏️ Corregí Nafta YPF\n💰 $3.500,00 · 🏷️ Transporte · 📅 25/11/2026");
     }
 
     @Test
@@ -207,6 +207,7 @@ class CorrectRecentExpenseTest {
         recentAre(stored("500", null, "Otros"));
         editingAnswers(stored("600", null, "Otros"));
 
-        assertThat(reply(correction("600", null, null, null))).isEqualTo("Corregí el gasto: $600,00 en Otros (25/11/2026).");
+        assertThat(reply(correction("600", null, null, null)))
+                .isEqualTo("✏️ Corregí el gasto\n💰 $600,00 · 🏷️ Otros · 📅 25/11/2026");
     }
 }

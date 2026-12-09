@@ -43,8 +43,8 @@ class RegisterExpenseFromText {
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
     // Names what was stored, like the correction reply: an answer to a question ("2000") must read as that expense.
-    static final String REGISTERED = "Registré %s: %s.";
-    static final String REGISTERED_WITHOUT_DESCRIPTION = "Registré %s.";
+    static final String REGISTERED = "✅ Registré %s\n%s";
+    static final String REGISTERED_WITHOUT_DESCRIPTION = "✅ Registré el gasto\n%s";
     static final String OVER_QUOTA = "Llegaste al límite de %d mensajes por hoy. Se renueva a las 00:00.";
 
     private final ListCategoriesUseCase listCategories;

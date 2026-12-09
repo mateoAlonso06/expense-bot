@@ -107,8 +107,8 @@ class RegisterExpenseFromText {
                               List<CategoryView> categories, Instant now) {
         Instant questionExpiresAt = now.plus(clarificationTtl);
         return switch (extraction) {
-            case Extraction.Found found -> store(userId, message, found.draft(), message.text(), categories)
-                    .orElse(REPHRASE);
+            case Extraction.Found(ExpenseDraft draft) ->
+                    store(userId, message, draft, message.text(), categories).orElse(REPHRASE);
             case Extraction.MissingAmount missing when missing.describesAPurchase() -> {
                 PendingClarification question = PendingClarification.missingAmount(userId, message.channel(),
                         message.text(), missing.description(), missing.categoryName(), questionExpiresAt);

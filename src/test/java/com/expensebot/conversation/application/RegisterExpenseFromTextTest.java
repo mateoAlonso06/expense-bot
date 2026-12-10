@@ -191,6 +191,19 @@ class RegisterExpenseFromTextTest {
     }
 
     @Test
+    void anAmbiguousQuestionAcceptsAnAmountOutsideItsCandidates() {
+        waitingFor(PendingClarification.ambiguousAmount(USER_ID, Channel.TELEGRAM, "super 5000 o 3000", "super", null,
+                List.of(new BigDecimal("5000"), new BigDecimal("3000")), NOW.plusSeconds(60)));
+        extractorReads(amountOnly("7000"));
+        storingAnswers("7000.00", "Otros");
+
+        registerExpenseFromText.replyTo(USER_ID, telegram("7000"));
+
+        assertThat(registeredCommand().amount()).isEqualByComparingTo("7000");
+        verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
+    }
+
+    @Test
     void anAmountAloneCompletesTheExpenseThatWasWaiting() {
         waitingFor(lunchWithoutAmount(NOW.plusSeconds(60)));
         extractorReads(amountOnly("8000"));

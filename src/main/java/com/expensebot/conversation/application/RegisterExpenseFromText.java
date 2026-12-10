@@ -159,6 +159,8 @@ class RegisterExpenseFromText {
         if (extraction instanceof Extraction.Found(ExpenseDraft answer)) {
             // The amount comes from the answer; what was bought, the category and the original message from the
             // question. The question is removed only once the expense is stored.
+            // An ambiguous question's candidates do not limit the answer: an amount the user typed outside them is
+            // what was really spent ("¿Fueron $5.000 o $3.000?" -> "7000" stores 7000).
             var completed = new ExpenseDraft(answer.amount(), question.getDescription(), question.getCategoryName());
             Optional<String> summary = store(userId, message, completed, question.getOriginalMessage(), categories);
             if (summary.isPresent()) {

@@ -11,6 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,6 +43,9 @@ class RegisterExpenseFromText {
     static final String ASK_AMOUNT = "¿Cuánto gastaste en %s?";
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
+    // A correction is not applied while a question waits; saying so keeps the user from thinking it was not read.
+    static final String ANSWER_BEFORE_CORRECTING = "Antes de corregir, respondé esta pregunta y después mandame "
+            + "la corrección de nuevo. ";
     // Names what was stored, like the correction reply: an answer to a question ("2000") must read as that expense.
     static final String REGISTERED = "✅ Registré %s\n%s";
     static final String REGISTERED_WITHOUT_DESCRIPTION = "✅ Registré el gasto\n%s";
@@ -138,35 +142,55 @@ class RegisterExpenseFromText {
     }
 
     /**
-     * A question is waiting. A message that only gives an amount answers it; a message that describes something
-     * bought is a new expense and replaces the question; anything else repeats the question, a correction of another
-     * expense included (it could be meant for the expense still waiting, which is not stored yet).
+     * A question is waiting. A message that describes something bought is a new expense and the question is
+     * abandoned; a message that only gives an amount answers it; anything else repeats the question. A correction is
+     * not applied (it could be meant for the expense still waiting, which is not stored yet): the reply says the
+     * question comes first.
      */
     private String answerTo(PendingClarification question, Extraction extraction, UUID userId,
                             IncomingMessage message, List<CategoryView> categories, Instant now) {
-        // "eran 15000" reads as a correction on its own, but the bot is waiting for an amount: it is the answer.
-        if (extraction instanceof Extraction.Correction correction && correction.onlyChangesTheAmount()) {
-            extraction = new Extraction.Found(new ExpenseDraft(correction.amount(), null, null));
-        }
-        if (extraction.describesAPurchase()) {
-            if (extraction instanceof Extraction.Found) {
-                // the new expense is stored and the old question is dropped; asking replaces it on its own
+        return switch (extraction) {
+            // A new expense that is stored: nothing replaces the old question, so it is dropped here.
+            case Extraction.Found found when found.describesAPurchase() -> {
                 pendingClarifications.delete(userId, message.channel());
+                yield newMessage(extraction, userId, message, categories, now);
             }
-            return newMessage(extraction, userId, message, categories, now);
-        }
+            // A new expense that needs its own question: saving that question replaces the old one.
+            case Extraction.MissingAmount missing when missing.describesAPurchase() ->
+                    newMessage(extraction, userId, message, categories, now);
+            case Extraction.AmbiguousAmount ambiguous when ambiguous.describesAPurchase() ->
+                    newMessage(extraction, userId, message, categories, now);
+            // "15000": the answer.
+            case Extraction.Found(ExpenseDraft answer) ->
+                    complete(question, answer.amount(), userId, message, categories);
+            // "eran 15000" reads as a correction on its own, but the bot is waiting for an amount: it is the answer.
+            case Extraction.Correction correction when correction.onlyChangesTheAmount() ->
+                    complete(question, correction.amount(), userId, message, categories);
+            case Extraction.Correction correction -> ANSWER_BEFORE_CORRECTING + questionText(question);
+            // neither a new expense nor an amount: "hola", "no sé", "5000 o 3000"
+            case Extraction.MissingAmount missing -> ASK_AGAIN + questionText(question);
+            case Extraction.AmbiguousAmount ambiguous -> ASK_AGAIN + questionText(question);
+            case Extraction.Unreadable unreadable -> ASK_AGAIN + questionText(question);
+        };
+    }
 
-        if (extraction instanceof Extraction.Found(ExpenseDraft answer)) {
-            // The amount comes from the answer; what was bought, the category and the original message from the
-            // question. The question is removed only once the expense is stored.
-            var completed = new ExpenseDraft(answer.amount(), question.getDescription(), question.getCategoryName());
-            Optional<String> summary = store(userId, message, completed, question.getOriginalMessage(), categories);
-            if (summary.isPresent()) {
-                pendingClarifications.delete(userId, message.channel());
-                return summary.get();
-            }
+    /**
+     * Stores the waiting expense with the amount of the answer; what was bought, the category and the original
+     * message come from the question. The question is removed only once the expense is stored.
+     * <p>
+     * An ambiguous question's candidates do not limit the answer: an amount the user typed outside them is what was
+     * really spent ("¿Fueron $5.000 o $3.000?" -> "7000" stores 7000).
+     */
+    private String complete(PendingClarification question, BigDecimal amount, UUID userId, IncomingMessage message,
+                            List<CategoryView> categories) {
+        var completed = new ExpenseDraft(amount, question.getDescription(), question.getCategoryName());
+        Optional<String> summary = store(userId, message, completed, question.getOriginalMessage(), categories);
+        if (summary.isEmpty()) {
+            // the expense rules reject the amount (for example 0)
+            return ASK_AGAIN + questionText(question);
         }
-        return ASK_AGAIN + questionText(question);
+        pendingClarifications.delete(userId, message.channel());
+        return summary.get();
     }
 
     /**

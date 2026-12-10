@@ -191,6 +191,19 @@ class RegisterExpenseFromTextTest {
     }
 
     @Test
+    void anAmbiguousQuestionAcceptsAnAmountOutsideItsCandidates() {
+        waitingFor(PendingClarification.ambiguousAmount(USER_ID, Channel.TELEGRAM, "super 5000 o 3000", "super", null,
+                List.of(new BigDecimal("5000"), new BigDecimal("3000")), NOW.plusSeconds(60)));
+        extractorReads(amountOnly("7000"));
+        storingAnswers("7000.00", "Otros");
+
+        registerExpenseFromText.replyTo(USER_ID, telegram("7000"));
+
+        assertThat(registeredCommand().amount()).isEqualByComparingTo("7000");
+        verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
+    }
+
+    @Test
     void anAmountAloneCompletesTheExpenseThatWasWaiting() {
         waitingFor(lunchWithoutAmount(NOW.plusSeconds(60)));
         extractorReads(amountOnly("8000"));
@@ -332,14 +345,15 @@ class RegisterExpenseFromTextTest {
     }
 
     @Test
-    void anyOtherCorrectionRepeatsTheWaitingQuestion() {
+    void anyOtherCorrectionAsksToAnswerTheWaitingQuestionFirst() {
         // "categoría ocio" may be meant for the lunch still waiting, which is not stored: nothing is changed
         waitingFor(lunchWithoutAmount(NOW.plus(TTL)));
         extractorReads(new Extraction.Correction(null, null, "Ocio", null));
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("categoría ocio"));
 
-        assertThat(reply).isEqualTo("No entendí el monto. ¿Cuánto gastaste en almuerzo?");
+        assertThat(reply).isEqualTo("Antes de corregir, respondé esta pregunta y después mandame la corrección de "
+                + "nuevo. ¿Cuánto gastaste en almuerzo?");
         verifyNoInteractions(correctRecentExpense, registerExpense);
         verify(pendingClarifications, never()).delete(any(), any());
     }

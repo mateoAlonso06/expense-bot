@@ -42,6 +42,9 @@ class RegisterExpenseFromText {
     static final String ASK_AMOUNT = "¿Cuánto gastaste en %s?";
     static final String ASK_WHICH_AMOUNT = "¿Fueron %s?";
     static final String ASK_AGAIN = "No entendí el monto. ";
+    // A correction is not applied while a question waits; saying so keeps the user from thinking it was not read.
+    static final String ANSWER_BEFORE_CORRECTING = "Antes de corregir, respondé esta pregunta y después mandame "
+            + "la corrección de nuevo. ";
     // Names what was stored, like the correction reply: an answer to a question ("2000") must read as that expense.
     static final String REGISTERED = "Registré %s: %s.";
     static final String REGISTERED_WITHOUT_DESCRIPTION = "Registré %s.";
@@ -139,8 +142,9 @@ class RegisterExpenseFromText {
 
     /**
      * A question is waiting. A message that only gives an amount answers it; a message that describes something
-     * bought is a new expense and replaces the question; anything else repeats the question, a correction of another
-     * expense included (it could be meant for the expense still waiting, which is not stored yet).
+     * bought is a new expense and replaces the question; anything else repeats the question. A correction is not
+     * applied (it could be meant for the expense still waiting, which is not stored yet): the reply says the question
+     * comes first.
      */
     private String answerTo(PendingClarification question, Extraction extraction, UUID userId,
                             IncomingMessage message, List<CategoryView> categories, Instant now) {
@@ -167,6 +171,9 @@ class RegisterExpenseFromText {
                 pendingClarifications.delete(userId, message.channel());
                 return summary.get();
             }
+        }
+        if (extraction instanceof Extraction.Correction) {
+            return ANSWER_BEFORE_CORRECTING + questionText(question);
         }
         return ASK_AGAIN + questionText(question);
     }

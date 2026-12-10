@@ -345,14 +345,15 @@ class RegisterExpenseFromTextTest {
     }
 
     @Test
-    void anyOtherCorrectionRepeatsTheWaitingQuestion() {
+    void anyOtherCorrectionAsksToAnswerTheWaitingQuestionFirst() {
         // "categoría ocio" may be meant for the lunch still waiting, which is not stored: nothing is changed
         waitingFor(lunchWithoutAmount(NOW.plus(TTL)));
         extractorReads(new Extraction.Correction(null, null, "Ocio", null));
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("categoría ocio"));
 
-        assertThat(reply).isEqualTo("No entendí el monto. ¿Cuánto gastaste en almuerzo?");
+        assertThat(reply).isEqualTo("Antes de corregir, respondé esta pregunta y después mandame la corrección de "
+                + "nuevo. ¿Cuánto gastaste en almuerzo?");
         verifyNoInteractions(correctRecentExpense, registerExpense);
         verify(pendingClarifications, never()).delete(any(), any());
     }

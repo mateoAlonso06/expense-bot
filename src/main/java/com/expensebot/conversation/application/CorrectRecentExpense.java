@@ -32,7 +32,7 @@ import java.util.stream.Collectors;
 @Slf4j
 @Service
 class CorrectRecentExpense {
-    static final String CORRECTED = "Corregí %s: %s.";
+    static final String CORRECTED = "✏️ Corregí %s\n%s";
     static final String NO_RECENT = "No encontré un gasto reciente para corregir. "
             + "Los anteriores los podés editar desde el panel web.";
     static final String NOT_EDITABLE = "Solo puedo corregir el monto, la descripción o la categoría.";

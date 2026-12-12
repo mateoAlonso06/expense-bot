@@ -1,6 +1,8 @@
 package com.expensebot;
 
 import com.expensebot.accounts.RequestLinkCodeUseCase;
+import com.expensebot.conversation.application.CandidatePicker;
+import com.expensebot.conversation.application.CandidatePicker.Pick;
 import com.expensebot.conversation.application.ExpenseDraft;
 import com.expensebot.conversation.application.Extraction;
 import com.expensebot.conversation.application.ExpenseExtractor;
@@ -75,6 +77,8 @@ class TelegramReplyFlowTest {
     private RequestLinkCodeUseCase requestLinkCode;
     @MockitoBean
     private ExpenseExtractor expenseExtractor;
+    @MockitoBean
+    private CandidatePicker candidatePicker;
 
     @DynamicPropertySource
     static void telegramProperties(DynamicPropertyRegistry registry) {
@@ -208,7 +212,7 @@ class TelegramReplyFlowTest {
     }
 
     @Test
-    void aCorrectionThatNamesSeveralRecentExpensesAsksWhichOneAndChangesNothing() throws Exception {
+    void aCorrectionThatNamesSeveralRecentExpensesIsAppliedToTheOneTheUserPicks() throws Exception {
         long telegramUser = TELEGRAM_USER_IDS.incrementAndGet();
         UUID userId = linkedUser(telegramUser);
         when(expenseExtractor.extract(eq("nafta YPF 5000"), anyList()))
@@ -224,12 +228,28 @@ class TelegramReplyFlowTest {
 
         postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "la nafta eran 3500");
 
-        assertThat(nextReplyText()).startsWith("Encontré varios gastos recientes de «la nafta»")
-                .contains("nafta YPF ($5.000)", "nafta Shell ($4.000)");
+        // oldest first, like the chat
+        String options = "1. nafta YPF · $5.000\n2. nafta Shell · $4.000";
+        assertThat(nextReplyText()).isEqualTo("🔎 Encontré varios gastos recientes de «la nafta»:\n" + options
+                + "\n¿Cuál querés corregir? Respondé con el número o describilo.");
+        assertThat(pendingCorrections(userId)).isEqualTo(1);
+
+        // the bug in #61: a name-only answer used to become a new expense
+        when(candidatePicker.pick("la de shell", options)).thenReturn(new Pick.Chosen(2));
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "la de shell");
+
+        assertThat(nextReplyText()).startsWith("✏️ Corregí nafta Shell\n💰 $3.500,00 · 🏷️ Transporte · 📅 ");
         assertThat(jdbc.queryForList("SELECT amount FROM expense WHERE user_id = ? ORDER BY amount",
                 BigDecimal.class, userId))
                 .usingElementComparator(BigDecimal::compareTo)
-                .containsExactly(new BigDecimal("4000"), new BigDecimal("5000"));
+                .containsExactly(new BigDecimal("3500"), new BigDecimal("5000"));
+        assertThat(pendingCorrections(userId)).isZero();
+        verify(expenseExtractor, never()).extract(eq("la de shell"), anyList());
+    }
+
+    private int pendingCorrections(UUID userId) {
+        return jdbc.queryForObject("SELECT count(*) FROM pending_correction WHERE user_id = ?", Integer.class,
+                userId);
     }
 
     @Test

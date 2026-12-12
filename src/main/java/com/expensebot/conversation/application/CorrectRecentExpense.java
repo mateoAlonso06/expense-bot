@@ -1,6 +1,7 @@
 package com.expensebot.conversation.application;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.conversation.application.CandidatePicker.Pick;
 import com.expensebot.conversation.domain.PendingCorrection;
 import com.expensebot.expenses.CategoryView;
 import com.expensebot.expenses.EditExpenseCommand;
@@ -29,8 +30,8 @@ import java.util.stream.IntStream;
  * <p>
  * Which expense: without a reference, the most recent one; with a reference, the only recent one whose description
  * contains it. Several matches or none are never guessed. With several, the bot lists them and keeps a
- * {@link PendingCorrection} so the next message can pick one; with none, it says so and changes nothing. Every
- * reply is a fixed text.
+ * {@link PendingCorrection} so the next message can pick one ({@link #resolvePending}); with none, it says so and
+ * changes nothing. Every reply is a fixed text.
  */
 @Slf4j
 @Service
@@ -43,6 +44,7 @@ class CorrectRecentExpense {
     // The options are listed oldest first, like the chat: "la última" is both the last option and the last expense.
     static final String WHICH_ONE = "¿Cuál querés corregir? Respondé con el número o describilo.";
     static final String SEVERAL_MATCH = "🔎 Encontré varios gastos recientes de «%s»:\n%s\n" + WHICH_ONE;
+    static final String UNCLEAR = "🤔 No me quedó claro cuál.\n%s\n" + WHICH_ONE;
     static final String NONE_MATCH = "No encontré un gasto reciente de «%s». Los recientes son: %s.";
     static final String INVALID = "No pude corregir el gasto: el valor nuevo no es válido.";
 
@@ -52,6 +54,7 @@ class CorrectRecentExpense {
     private final ListRecentExpensesUseCase listRecentExpenses;
     private final EditExpenseUseCase editExpense;
     private final PendingCorrectionRepository pendingCorrections;
+    private final CandidatePicker candidatePicker;
     private final Clock clock;
     private final Duration window;
     private final Duration pendingTtl;
@@ -59,12 +62,14 @@ class CorrectRecentExpense {
     CorrectRecentExpense(ListRecentExpensesUseCase listRecentExpenses,
                          EditExpenseUseCase editExpense,
                          PendingCorrectionRepository pendingCorrections,
+                         CandidatePicker candidatePicker,
                          Clock clock,
                          @Value("${conversation.correction.window:30m}") Duration window,
                          @Value("${conversation.correction.pending-ttl:10m}") Duration pendingTtl) {
         this.listRecentExpenses = listRecentExpenses;
         this.editExpense = editExpense;
         this.pendingCorrections = pendingCorrections;
+        this.candidatePicker = candidatePicker;
         this.clock = clock;
         this.window = window;
         this.pendingTtl = pendingTtl;
@@ -95,7 +100,41 @@ class CorrectRecentExpense {
         if (candidates.isEmpty()) {
             return NONE_MATCH.formatted(correction.reference(), list(recent));
         }
-        return edit(userId, candidates.getFirst(), correction, categoryId.orElse(null), categories);
+        var command = new EditExpenseCommand(userId, candidates.getFirst().id(), correction.amount(),
+                correction.description(), categoryId.orElse(null));
+        return edit(command, unknownCategory(correction.categoryName(), categories));
+    }
+
+    /**
+     * Reads the message as the answer to "which one?" when a correction is waiting, and applies the stored values to
+     * the expense it picks. A reply that does not single one out repeats the question; a reply about something else
+     * drops the correction and is not handled here.
+     *
+     * @return the reply, or empty when no correction is waiting or the message is about something else: the caller
+     * handles it as a regular message
+     */
+    Optional<String> resolvePending(UUID userId, Channel channel, String text) {
+        Optional<PendingCorrection> waiting = pendingCorrections.find(userId, channel)
+                .filter(pending -> !pending.isExpiredAt(clock.instant()));
+        if (waiting.isEmpty()) {
+            return Optional.empty();
+        }
+        PendingCorrection pending = waiting.get();
+        Pick pick = candidatePicker.pick(text, pending.getOptions());
+        // a number outside the list is read as not knowing which one: the model misread, the user did not change topic
+        Optional<UUID> chosen = pick instanceof Pick.Chosen(int number) ? pending.candidateAt(number) : Optional.empty();
+        if (chosen.isPresent()) {
+            pendingCorrections.delete(userId, channel);
+            var command = new EditExpenseCommand(userId, chosen.get(), pending.getAmount(), pending.getDescription(),
+                    pending.getCategoryId());
+            // The category was valid when the correction was read; only deleting it meanwhile makes it unknown.
+            return Optional.of(edit(command, INVALID));
+        }
+        if (pick instanceof Pick.Other) {
+            pendingCorrections.delete(userId, channel);
+            return Optional.empty();
+        }
+        return Optional.of(UNCLEAR.formatted(pending.getOptions()));
     }
 
     /** Without a reference, the most recent expense; with one, every recent expense whose description contains it. */
@@ -143,12 +182,14 @@ class CorrectRecentExpense {
                 .collect(Collectors.joining("\n"));
     }
 
-    /** Each documented failure of the edit gets its own reply; anything else is the caller's "try again". */
-    private String edit(UUID userId, RegisteredExpense target, Extraction.Correction correction, UUID categoryId,
-                        List<CategoryView> categories) {
+    /**
+     * Each documented failure of the edit gets its own reply; anything else is the caller's "try again".
+     *
+     * @param unknownCategoryReply what to say if the new category no longer exists
+     */
+    private String edit(EditExpenseCommand command, String unknownCategoryReply) {
         try {
-            RegisteredExpense corrected = editExpense.execute(new EditExpenseCommand(userId, target.id(),
-                    correction.amount(), correction.description(), categoryId));
+            RegisteredExpense corrected = editExpense.execute(command);
             String name = corrected.description() == null ? "el gasto" : corrected.description();
             return CORRECTED.formatted(name, ExpenseText.summary(corrected));
         } catch (ExpenseNotFoundException e) {
@@ -156,10 +197,10 @@ class CorrectRecentExpense {
             return NO_RECENT;
         } catch (UnknownCategoryException e) {
             // The category was deleted between listing the catalog and editing.
-            return unknownCategory(correction.categoryName(), categories);
+            return unknownCategoryReply;
         } catch (IllegalArgumentException e) {
             // The expense rules reject the new value (for example a zero amount or too many decimals).
-            log.warn("The correction was rejected expenseId={}: {}", target.id(), e.getMessage());
+            log.warn("The correction was rejected expenseId={}: {}", command.expenseId(), e.getMessage());
             return INVALID;
         }
     }

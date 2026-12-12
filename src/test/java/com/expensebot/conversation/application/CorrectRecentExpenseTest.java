@@ -1,6 +1,7 @@
 package com.expensebot.conversation.application;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.conversation.application.CandidatePicker.Pick;
 import com.expensebot.conversation.domain.PendingCorrection;
 import com.expensebot.expenses.CategoryView;
 import com.expensebot.expenses.EditExpenseCommand;
@@ -23,10 +24,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -50,6 +53,8 @@ class CorrectRecentExpenseTest {
     private ListRecentExpensesUseCase listRecentExpenses;
     @Mock
     private EditExpenseUseCase editExpense;
+    @Mock
+    private CandidatePicker candidatePicker;
 
     private final InMemoryPendingCorrectionRepository pendingCorrections = new InMemoryPendingCorrectionRepository();
     private CorrectRecentExpense correctRecentExpense;
@@ -57,7 +62,7 @@ class CorrectRecentExpenseTest {
     @BeforeEach
     void createTheService() {
         correctRecentExpense = new CorrectRecentExpense(listRecentExpenses, editExpense, pendingCorrections,
-                Clock.fixed(NOW, ZoneOffset.UTC), WINDOW, PENDING_TTL);
+                candidatePicker, Clock.fixed(NOW, ZoneOffset.UTC), WINDOW, PENDING_TTL);
     }
 
     private static RegisteredExpense stored(String amount, String description, String categoryName) {
@@ -244,5 +249,126 @@ class CorrectRecentExpenseTest {
 
         assertThat(reply(correction("600", null, null, null)))
                 .isEqualTo("✏️ Corregí el gasto\n💰 $600,00 · 🏷️ Otros · 📅 25/11/2026");
+    }
+
+    // --- the answer to "which one?" ---
+
+    private static final UUID SHELL_ID = UUID.randomUUID();
+    private static final UUID YPF_ID = UUID.randomUUID();
+    private static final String OPTIONS = "1. nafta Shell · $4.000\n2. nafta YPF · $5.000";
+
+    /** "la nafta eran 3500, categoría ocio" named both, and the bot asked which one. */
+    private void waitingForWhichOne(Instant expiresAt) {
+        pendingCorrections.save(PendingCorrection.create(USER_ID, Channel.TELEGRAM, new BigDecimal("3500"), null,
+                FUN_ID, List.of(SHELL_ID, YPF_ID), OPTIONS, expiresAt));
+    }
+
+    private void theModelPicks(String reply, Pick pick) {
+        when(candidatePicker.pick(reply, OPTIONS)).thenReturn(pick);
+    }
+
+    private Optional<String> answer(String reply) {
+        return correctRecentExpense.resolvePending(USER_ID, Channel.TELEGRAM, reply);
+    }
+
+    @Test
+    void theChosenOptionGetsTheStoredCorrectionAndNothingStaysPending() {
+        waitingForWhichOne(NOW.plus(PENDING_TTL));
+        theModelPicks("el segundo", new Pick.Chosen(2));
+        editingAnswers(stored("3500", "nafta YPF", "Ocio"));
+
+        var reply = answer("el segundo");
+
+        EditExpenseCommand command = editCommand();
+        assertThat(command.userId()).isEqualTo(USER_ID);
+        assertThat(command.expenseId()).isEqualTo(YPF_ID);
+        assertThat(command.amount()).isEqualByComparingTo("3500");
+        assertThat(command.description()).isNull();
+        assertThat(command.categoryId()).isEqualTo(FUN_ID);
+        assertThat(reply).contains("✏️ Corregí nafta YPF\n💰 $3.500,00 · 🏷️ Ocio · 📅 25/11/2026");
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isEmpty();
+    }
+
+    @Test
+    void aReplyThatDoesNotSingleOneOutRepeatsTheOptionsAndKeepsWaiting() {
+        waitingForWhichOne(NOW.plus(PENDING_TTL));
+        theModelPicks("la nafta", new Pick.Unclear());
+
+        var reply = answer("la nafta");
+
+        verifyNoInteractions(editExpense);
+        assertThat(reply).contains("""
+                🤔 No me quedó claro cuál.
+                1. nafta Shell · $4.000
+                2. nafta YPF · $5.000
+                ¿Cuál querés corregir? Respondé con el número o describilo.""");
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isPresent();
+    }
+
+    @Test
+    void aNumberOutsideTheOptionsIsReadAsUnclear() {
+        waitingForWhichOne(NOW.plus(PENDING_TTL));
+        theModelPicks("el tercero", new Pick.Chosen(3));
+
+        var reply = answer("el tercero");
+
+        verifyNoInteractions(editExpense);
+        assertThat(reply).hasValueSatisfying(text -> assertThat(text).startsWith("🤔 No me quedó claro cuál."));
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isPresent();
+    }
+
+    @Test
+    void aReplyAboutSomethingElseDropsTheCorrectionAndIsLeftToTheCaller() {
+        waitingForWhichOne(NOW.plus(PENDING_TTL));
+        theModelPicks("gasté 3000 en uber", new Pick.Other());
+
+        var reply = answer("gasté 3000 en uber");
+
+        verifyNoInteractions(editExpense);
+        assertThat(reply).isEmpty();
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isEmpty();
+    }
+
+    @Test
+    void withNothingWaitingTheModelIsNotAsked() {
+        assertThat(answer("el segundo")).isEmpty();
+        verifyNoInteractions(candidatePicker, editExpense);
+    }
+
+    @Test
+    void anExpiredCorrectionIsIgnored() {
+        waitingForWhichOne(NOW);
+
+        assertThat(answer("el segundo")).isEmpty();
+        verifyNoInteractions(candidatePicker, editExpense);
+    }
+
+    @Test
+    void saysThereIsNothingRecentWhenTheChosenExpenseWasDeletedMeanwhile() {
+        waitingForWhichOne(NOW.plus(PENDING_TTL));
+        theModelPicks("2", new Pick.Chosen(2));
+        when(editExpense.execute(any())).thenThrow(new ExpenseNotFoundException(YPF_ID));
+
+        assertThat(answer("2")).contains(CorrectRecentExpense.NO_RECENT);
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isEmpty();
+    }
+
+    @Test
+    void aCorrectionThatNamedSeveralIsAppliedToTheOneTheNextMessagePicks() {
+        // the bug in #61: the name-only answer used to become a new expense
+        var amanda = stored("9000", "yerba amanda", "Alimentación");
+        var playadito = stored("10000", "yerba playadito", "Alimentación");
+        recentAre(playadito, amanda);
+        reply(correction("5000", null, null, "yerba"));
+        when(candidatePicker.pick("en yerba playadito", "1. yerba amanda · $9.000\n2. yerba playadito · $10.000"))
+                .thenReturn(new Pick.Chosen(2));
+        editingAnswers(stored("5000", "yerba playadito", "Alimentación"));
+
+        var reply = answer("en yerba playadito");
+
+        EditExpenseCommand command = editCommand();
+        assertThat(command.expenseId()).isEqualTo(playadito.id());
+        assertThat(command.amount()).isEqualByComparingTo("5000");
+        assertThat(reply).hasValueSatisfying(text -> assertThat(text).startsWith("✏️ Corregí yerba playadito"));
     }
 }

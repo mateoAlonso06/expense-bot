@@ -341,7 +341,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.originalMessage()).isEqualTo("almuerzo con el equipo");
         assertThat(reply).isEqualTo("✅ Registré almuerzo\n💰 $15.000,00 · 🏷️ Alimentación · 📅 19/11/2026");
         verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
-        verifyNoInteractions(correctRecentExpense);
+        verify(correctRecentExpense, never()).replyTo(any(), any(), any(), any());
     }
 
     @Test
@@ -354,7 +354,8 @@ class RegisterExpenseFromTextTest {
 
         assertThat(reply).isEqualTo("Antes de corregir, respondé esta pregunta y después mandame la corrección de "
                 + "nuevo. ¿Cuánto gastaste en almuerzo?");
-        verifyNoInteractions(correctRecentExpense, registerExpense);
+        verify(correctRecentExpense, never()).replyTo(any(), any(), any(), any());
+        verifyNoInteractions(registerExpense);
         verify(pendingClarifications, never()).delete(any(), any());
     }
 
@@ -368,5 +369,46 @@ class RegisterExpenseFromTextTest {
         assertThat(reply).isEqualTo("Llegaste al límite de 50 mensajes por hoy. Se renueva a las 00:00.");
         verifyNoInteractions(expenseExtractor, listCategories, pendingClarifications, registerExpense,
                 correctRecentExpense);
+    }
+
+    @Test
+    void theAnswerToWhichExpenseToCorrectNeverReachesTheExtractor() {
+        when(correctRecentExpense.resolvePending(USER_ID, Channel.TELEGRAM, "el segundo"))
+                .thenReturn(Optional.of("✏️ Corregí nafta YPF"));
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("el segundo"));
+
+        assertThat(reply).isEqualTo("✏️ Corregí nafta YPF");
+        verifyNoInteractions(expenseExtractor, registerExpense, pendingClarifications);
+    }
+
+    @Test
+    void aMessageThatIsNotAboutThePendingCorrectionIsReadAsUsual() {
+        // resolvePending answers empty (the mock's default): nothing was waiting, or the message was about something else
+        extractorReads(new Extraction.Found(new ExpenseDraft(new BigDecimal("3000"), "uber", null)));
+        storingAnswers("3000.00", "Otros");
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("gasté 3000 en uber"));
+
+        assertThat(reply).startsWith("✅ Registré uber");
+    }
+
+    @Test
+    void tellsTheUserToTryAgainWhenReadingThePickFails() {
+        when(correctRecentExpense.resolvePending(any(), any(), any())).thenThrow(new IllegalStateException("timeout"));
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("el segundo"));
+
+        assertThat(reply).isEqualTo(RegisterExpenseFromText.TRY_AGAIN);
+        verifyNoInteractions(expenseExtractor);
+    }
+
+    @Test
+    void overTheQuotaNoPendingCorrectionIsResolved() {
+        when(llmUsageQuota.tryConsume(USER_ID)).thenReturn(false);
+
+        registerExpenseFromText.replyTo(USER_ID, telegram("el segundo"));
+
+        verify(correctRecentExpense, never()).resolvePending(any(), any(), any());
     }
 }

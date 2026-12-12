@@ -92,6 +92,21 @@ class RegisterExpenseFromText {
             return OVER_QUOTA.formatted(llmUsageQuota.dailyLimit());
         }
 
+        // "Which expense did you mean?" goes first: its answer ("el segundo", "playadito") would otherwise read as a
+        // new expense. Only a correction or a question about an amount can be waiting, never both.
+        Optional<String> correctionReply;
+        try {
+            correctionReply = correctRecentExpense.resolvePending(userId, message.channel(), text);
+        } catch (RuntimeException e) {
+            // Typically the provider failing while reading the pick. The pending correction stays as it was.
+            log.error("Resolving the pending correction failed channel={} eventId={}",
+                    message.channel(), message.eventId(), e);
+            return TRY_AGAIN;
+        }
+        if (correctionReply.isPresent()) {
+            return correctionReply.get();
+        }
+
         Instant now = clock.instant();
         // An expired question is ignored: the message is read as if the bot had never asked.
         Optional<PendingClarification> pending = pendingClarifications.find(userId, message.channel())

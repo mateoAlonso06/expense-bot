@@ -51,6 +51,8 @@ conversation:
     # how far back a chat correction ("no, eran 15500") looks for the expense it changes, counted from when it was
     # stored; older expenses are edited from the web panel
     window: 30m
+    # how long the bot waits for the user to pick which expense a correction is for, when it named several
+    pending-ttl: 10m
   llm-quota:
     # messages per user and day that may reach the LLM (each one costs two model calls); the day is the calendar day
     # in time-zone, so the quota renews at midnight there

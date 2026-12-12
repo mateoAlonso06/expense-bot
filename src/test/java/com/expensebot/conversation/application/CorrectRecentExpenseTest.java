@@ -1,6 +1,7 @@
 package com.expensebot.conversation.application;
 
 import com.expensebot.accounts.Channel;
+import com.expensebot.conversation.domain.PendingCorrection;
 import com.expensebot.expenses.CategoryView;
 import com.expensebot.expenses.EditExpenseCommand;
 import com.expensebot.expenses.EditExpenseUseCase;
@@ -42,6 +43,7 @@ class CorrectRecentExpenseTest {
             new CategoryView(UUID.randomUUID(), "Otros"));
     private static final Instant NOW = Instant.parse("2026-11-25T12:00:00Z");
     private static final Duration WINDOW = Duration.ofMinutes(30);
+    private static final Duration PENDING_TTL = Duration.ofMinutes(10);
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 25);
 
     @Mock
@@ -49,12 +51,13 @@ class CorrectRecentExpenseTest {
     @Mock
     private EditExpenseUseCase editExpense;
 
+    private final InMemoryPendingCorrectionRepository pendingCorrections = new InMemoryPendingCorrectionRepository();
     private CorrectRecentExpense correctRecentExpense;
 
     @BeforeEach
     void createTheService() {
-        correctRecentExpense = new CorrectRecentExpense(listRecentExpenses, editExpense,
-                Clock.fixed(NOW, ZoneOffset.UTC), WINDOW);
+        correctRecentExpense = new CorrectRecentExpense(listRecentExpenses, editExpense, pendingCorrections,
+                Clock.fixed(NOW, ZoneOffset.UTC), WINDOW, PENDING_TTL);
     }
 
     private static RegisteredExpense stored(String amount, String description, String categoryName) {
@@ -129,14 +132,46 @@ class CorrectRecentExpenseTest {
     }
 
     @Test
-    void asksWhichOneWhenTheReferenceNamesSeveralRecentExpenses() {
+    void listsTheRecentExpensesTheReferenceNamesOldestFirstAndAsksWhichOne() {
+        // newest first, as the expenses module returns them: YPF was stored after Shell
         recentAre(stored("5000", "nafta YPF", "Transporte"), stored("4000", "nafta Shell", "Transporte"));
 
         String reply = reply(correction("3500", null, null, "la nafta"));
 
         verifyNoInteractions(editExpense);
-        assertThat(reply).isEqualTo("Encontré varios gastos recientes de «la nafta»: nafta YPF ($5.000), "
-                + "nafta Shell ($4.000). Repetí la corrección nombrando cuál.");
+        assertThat(reply).isEqualTo("""
+                🔎 Encontré varios gastos recientes de «la nafta»:
+                1. nafta Shell · $4.000
+                2. nafta YPF · $5.000
+                ¿Cuál querés corregir? Respondé con el número o describilo.""");
+    }
+
+    @Test
+    void keepsTheCorrectionAndTheListedOptionsUntilTheUserPicksOne() {
+        var ypf = stored("5000", "nafta YPF", "Transporte");
+        var shell = stored("4000", "nafta Shell", "Transporte");
+        recentAre(ypf, shell);
+
+        reply(correction("3500", null, "ocio", "la nafta"));
+
+        PendingCorrection pending = pendingCorrections.find(USER_ID, Channel.TELEGRAM).orElseThrow();
+        assertThat(pending.getAmount()).isEqualByComparingTo("3500");
+        assertThat(pending.getDescription()).isNull();
+        assertThat(pending.getCategoryId()).isEqualTo(FUN_ID);
+        // option 1 is the oldest, as listed
+        assertThat(pending.getCandidateIds()).containsExactly(shell.id(), ypf.id());
+        assertThat(pending.getOptions()).isEqualTo("1. nafta Shell · $4.000\n2. nafta YPF · $5.000");
+        assertThat(pending.getExpiresAt()).isEqualTo(NOW.plus(PENDING_TTL));
+    }
+
+    @Test
+    void aSingleMatchKeepsNothingPending() {
+        recentAre(stored("15000", "carnicería", "Alimentación"));
+        editingAnswers(stored("15500", "carnicería", "Alimentación"));
+
+        reply(correction("15500", null, null, "carnicería"));
+
+        assertThat(pendingCorrections.find(USER_ID, Channel.TELEGRAM)).isEmpty();
     }
 
     @Test

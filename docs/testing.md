@@ -2,7 +2,7 @@
 
 What kinds of tests this project has, what each one covers, what it uses, and how they could be grouped into suites for CI.
 
-Current state: **417 tests** (plus the opt-in LLM tests), run with `./mvnw test` (JDK 21). Every test class carries a JUnit `@Tag` with its category, and two Maven profiles select suites by tag.
+Current state: **465 tests** (plus the opt-in LLM tests), run with `./mvnw test` (JDK 21). Every test class carries a JUnit `@Tag` with its category, and two Maven profiles select suites by tag.
 
 ## Glossary
 
@@ -21,33 +21,34 @@ Current state: **417 tests** (plus the opt-in LLM tests), run with `./mvnw test`
 
 | # | Category | Tests | What it proves | Uses | Needs Docker |
 |---|---|---|---|---|---|
-| 1 | Domain / pure unit | 127 | Invariants and logic of plain objects: factories, validation, formatting, mapping, eval scoring | JUnit 5, AssertJ | No |
-| 2 | Unit with mocks | 135 | A use case or adapter does the right thing given collaborators that answer in a known way | JUnit 5, Mockito (`@ExtendWith(MockitoExtension.class)`) | No |
+| 1 | Domain / pure unit | 138 | Invariants and logic of plain objects: factories, validation, formatting, mapping, eval scoring | JUnit 5, AssertJ | No |
+| 2 | Unit with mocks | 160 | A use case or adapter does the right thing given collaborators that answer in a known way | JUnit 5, Mockito (`@ExtendWith(MockitoExtension.class)`) | No |
 | 3 | HTTP client | 10 | The Telegram client sends the right requests and handles error responses | `MockRestServiceServer` | No |
 | 4 | Web slice | 50 | Controllers, security rules (JWT, CORS, webhook secret) and filters answer the right status codes | `@WebMvcTest`, `@Import(SecurityConfig)` | No |
-| 5 | Persistence slice | 71 | SQL, Flyway migrations and constraints behave correctly on a real PostgreSQL | `@DataJpaTest`, Testcontainers (Postgres 17) | **Yes** |
+| 5 | Persistence slice | 82 | SQL, Flyway migrations and constraints behave correctly on a real PostgreSQL | `@DataJpaTest`, Testcontainers (Postgres 17) | **Yes** |
 | 6 | Architecture | 5 | Module and layer rules are not broken (domain has no Spring, application does not touch infrastructure, ...) | ArchUnit (`@ArchTest`) | No |
-| 7 | Flow | 17 | A scenario goes through the whole application: a Telegram update produces the right reply, a model call is measured, each user reads only their own history | `@SpringBootTest`, Testcontainers, local fake Telegram and OpenAI servers | **Yes** |
+| 7 | Flow | 18 | A scenario goes through the whole application: a Telegram update produces the right reply, a model call is measured, each user reads only their own history | `@SpringBootTest`, Testcontainers, local fake Telegram and OpenAI servers | **Yes** |
 | 8 | Smoke | 2 | The application context starts with all beans wired, and the Spring AI `ChatClient.Builder` exists without an API key | `@SpringBootTest`, Testcontainers | **Yes** |
 | 9 | LLM connection | 1 | The OpenAI configuration (key, model) works end to end with one real call. **Opt-in and not part of any suite**: it costs tokens | `@SpringBootTest`, a real `OPENAI_API_KEY` | **Yes** |
 | 9 | LLM extraction eval | 1 | The real extractor runs over the labeled dataset in `eval/extraction/` and writes a report (amount, category, `Other` fallback, per tag). It measures and never fails on a low score. **Opt-in and not part of any suite**: two calls per case (intent, then reading). See the README | `@SpringBootTest` with only Spring AI and the extractor, a real `OPENAI_API_KEY` | No |
+| 9 | LLM candidate picker eval | 1 | The real picker reads replies to "which expense?" (number, position, name, amount, unclear, something else) and prints a table of hits. It measures and never fails on a wrong pick. **Opt-in and not part of any suite**: one call per case | `@SpringBootTest` with only Spring AI and the picker, a real `OPENAI_API_KEY` | No |
 
-327 tests run without Docker; 90 need it.
+363 tests run without Docker; 102 need it.
 
 ## Where each test lives
 
-1. **Domain / pure unit:** `LinkCodeFormatTest`, `LinkCodeTest`, `ChannelIdentityTest`, `UserProfileTest`, `CategoryTest`, `MoneyTest`, `ExpenseTest`, `CategoryMatcherTest`, `IncomingMessageTest`, `TelegramUpdateMapperTest`, `ExtractionMetricsTest`, `ExtractionDatasetTest`, `ExtractionReportTest`, `EvalCategoryResolverTest`, `ExtractionTest`, `PendingClarificationTest`, `LlmUseCaseObservationFilterTest`, `ExpenseCursorTextTest`.
-2. **Unit with mocks:** `ProvisionUserProfileServiceTest`, `RequestLinkCodeServiceTest`, `ResolveChannelIdentityServiceTest`, `GetChannelLinkStatusServiceTest`, `ListCategoriesServiceTest`, `RegisterExpenseServiceTest`, `EditExpenseServiceTest`, `ListRecentExpensesServiceTest`, `GetMonthlySummaryServiceTest`, `ListExpensesServiceTest`, `SpringAiExpenseExtractorTest`, `IntentClassifierTest`, `CorrectRecentExpenseTest`, `IncomingMessageGatewayTest`, `HandleIncomingMessageServiceTest`, `RegisterExpenseFromTextTest`, `ReplyServiceTest`, `TelegramReplySenderTest`, `TelegramPollerTest`, `TelegramPollingRunnerTest`, `TelegramWebhookRegistrarTest`.
+1. **Domain / pure unit:** `LinkCodeFormatTest`, `LinkCodeTest`, `ChannelIdentityTest`, `UserProfileTest`, `CategoryTest`, `MoneyTest`, `ExpenseTest`, `CategoryMatcherTest`, `IncomingMessageTest`, `TelegramUpdateMapperTest`, `ExtractionMetricsTest`, `ExtractionDatasetTest`, `ExtractionReportTest`, `EvalCategoryResolverTest`, `ExtractionTest`, `PendingClarificationTest`, `PendingCorrectionTest`, `LlmUsageQuotaTest`, `LlmUseCaseObservationFilterTest`, `ExpenseCursorTextTest`.
+2. **Unit with mocks:** `ProvisionUserProfileServiceTest`, `RequestLinkCodeServiceTest`, `ResolveChannelIdentityServiceTest`, `GetChannelLinkStatusServiceTest`, `ListCategoriesServiceTest`, `RegisterExpenseServiceTest`, `EditExpenseServiceTest`, `ListRecentExpensesServiceTest`, `GetMonthlySummaryServiceTest`, `ListExpensesServiceTest`, `SpringAiExpenseExtractorTest`, `IntentClassifierTest`, `SpringAiCandidatePickerTest`, `CorrectRecentExpenseTest`, `IncomingMessageGatewayTest`, `HandleIncomingMessageServiceTest`, `RegisterExpenseFromTextTest`, `ReplyServiceTest`, `TelegramReplySenderTest`, `TelegramPollerTest`, `TelegramPollingRunnerTest`, `TelegramWebhookRegistrarTest`.
 3. **HTTP client:** `TelegramApiTest`.
 4. **Web slice:** `UserProvisioningFilterTest`, `TelegramWebhookControllerTest`, `TelegramWebhookWithoutSecretTest`, `JwtAuthenticationTest`, `CorsTest`, `CategoryControllerTest`, `ExpenseControllerTest`, `LinkCodeControllerTest`, `ChannelLinkControllerTest`.
-5. **Persistence slice:** `LinkCodePersistenceAdapterTest`, `ChannelIdentityPersistenceAdapterTest`, `UserProfilePersistenceAdapterTest`, `ProcessedMessagePersistenceAdapterTest`, `CategoryPersistenceAdapterTest`, `ExpensePersistenceAdapterTest`, `PendingClarificationPersistenceAdapterTest`, `LinkChannelIdentityServiceTest` (a service tested against the real database).
+5. **Persistence slice:** `LinkCodePersistenceAdapterTest`, `ChannelIdentityPersistenceAdapterTest`, `UserProfilePersistenceAdapterTest`, `ProcessedMessagePersistenceAdapterTest`, `CategoryPersistenceAdapterTest`, `ExpensePersistenceAdapterTest`, `PendingClarificationPersistenceAdapterTest`, `PendingCorrectionPersistenceAdapterTest`, `LinkChannelIdentityServiceTest` (a service tested against the real database).
 6. **Architecture:** `ArchitectureTest`.
 7. **Flow:** `TelegramReplyFlowTest`, `LlmMetricsFlowTest`, `ExpenseHistoryFlowTest`.
 8. **Smoke:** `ExpenseBotApplicationTests`.
 
-9. **LLM:** `OpenAiConnectionTest`, `ExtractionEval`.
+9. **LLM:** `OpenAiConnectionTest`, `ExtractionEval`, `CandidatePickerEval`.
 
-Support classes (not tests): `TestcontainersConfiguration`, `TestExpenseBotApplication`, and the eval classes in `conversation/eval` (`ExtractionCase`, `ExtractionDataset`, `ExtractionOutcome`, `ExtractionMetrics`, `ExtractionReport`) plus `EvalCategoryResolver`.
+Support classes (not tests): `TestcontainersConfiguration`, `TestExpenseBotApplication`, and the eval classes in `conversation/eval` (`ExtractionCase`, `ExtractionDataset`, `ExtractionOutcome`, `ExtractionMetrics`, `ExtractionReport`) plus `EvalCategoryResolver`; `InMemoryPendingCorrectionRepository` (fake for unit tests).
 
 ## Conventions
 

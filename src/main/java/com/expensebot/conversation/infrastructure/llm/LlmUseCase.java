@@ -11,7 +11,8 @@ import java.util.function.Consumer;
 enum LlmUseCase {
     CLASSIFY_INTENT("classify-intent"),
     READ_EXPENSE("read-expense"),
-    READ_CORRECTION("read-correction");
+    READ_CORRECTION("read-correction"),
+    PICK_CANDIDATE("pick-candidate");
 
     /** Tag name on the metrics, and the key of the value in the {@code ChatClient} request context. */
     static final String TAG = "expensebot.use_case";

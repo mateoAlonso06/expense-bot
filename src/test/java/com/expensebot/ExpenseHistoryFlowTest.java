@@ -116,7 +116,7 @@ class ExpenseHistoryFlowTest {
 
     private void spent(UUID owner, String description, String amount, LocalDate spentOn, String createdAt) {
         UUID id = registerExpense.execute(new RegisterExpenseCommand(owner, new BigDecimal(amount), description, null,
-                spentOn, Channel.TELEGRAM, description)).id();
+                spentOn, Channel.TELEGRAM, description, UUID.randomUUID())).id();
         jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
                 Instant.parse(createdAt).atOffset(ZoneOffset.UTC), id);
     }

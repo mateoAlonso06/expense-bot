@@ -26,9 +26,13 @@ public class Expense {
     private final LocalDate spentOn;
     private final Channel sourceChannel;
     private final String originalMessage;
+    /**
+     * Shared by every expense stored from the same incoming message. Null only for expenses stored before it existed.
+     */
+    private final UUID messageRef;
 
     private Expense(UUID id, UUID userId, UUID categoryId, Money money, String description,
-                    LocalDate spentOn, Channel sourceChannel, String originalMessage) {
+                    LocalDate spentOn, Channel sourceChannel, String originalMessage, UUID messageRef) {
         this.id = id;
         this.userId = userId;
         this.categoryId = categoryId;
@@ -37,25 +41,35 @@ public class Expense {
         this.spentOn = spentOn;
         this.sourceChannel = sourceChannel;
         this.originalMessage = originalMessage;
+        this.messageRef = messageRef;
     }
 
-    /** A new expense. It must be for a positive amount. A blank description becomes null. */
+    /**
+     * A new expense. It must be for a positive amount. A blank description becomes null.
+     *
+     * @param messageRef the id of the incoming message it comes from, the same for every expense of that message
+     */
     public static Expense create(UUID userId, UUID categoryId, Money money, String description, LocalDate spentOn,
-                                 Channel sourceChannel, String originalMessage) {
+                                 Channel sourceChannel, String originalMessage, UUID messageRef) {
         Objects.requireNonNull(userId, "User id is required");
         Objects.requireNonNull(categoryId, "Category id is required");
         Objects.requireNonNull(money, "Money is required");
         Objects.requireNonNull(spentOn, "Date is required");
         Objects.requireNonNull(sourceChannel, "Source channel is required");
         Objects.requireNonNull(originalMessage, "Original message is required");
+        Objects.requireNonNull(messageRef, "Message ref is required");
         return new Expense(UUID.randomUUID(), userId, categoryId, positive(money), normalizeDescription(description),
-                spentOn, sourceChannel, validOriginalMessage(originalMessage));
+                spentOn, sourceChannel, validOriginalMessage(originalMessage), messageRef);
     }
 
-    /** An expense already stored: no validation, the data was valid when it was saved. */
+    /**
+     * An expense already stored: no validation, the data was valid when it was saved. {@code messageRef} is null for
+     * expenses stored before it existed.
+     */
     public static Expense restore(UUID id, UUID userId, UUID categoryId, Money money, String description,
-                                  LocalDate spentOn, Channel sourceChannel, String originalMessage) {
-        return new Expense(id, userId, categoryId, money, description, spentOn, sourceChannel, originalMessage);
+                                  LocalDate spentOn, Channel sourceChannel, String originalMessage, UUID messageRef) {
+        return new Expense(id, userId, categoryId, money, description, spentOn, sourceChannel, originalMessage,
+                messageRef);
     }
 
     /** The new amount must be positive and keep the expense's currency (there is no conversion). */

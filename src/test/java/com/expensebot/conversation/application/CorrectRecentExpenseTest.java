@@ -67,7 +67,7 @@ class CorrectRecentExpenseTest {
 
     private static RegisteredExpense stored(String amount, String description, String categoryName) {
         return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", description, categoryName,
-                TODAY);
+                TODAY, UUID.randomUUID());
     }
 
     private static Extraction.Correction correction(String amount, String description, String category,

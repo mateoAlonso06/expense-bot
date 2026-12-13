@@ -47,6 +47,6 @@ public class EditExpenseService implements EditExpenseUseCase {
         expenseRepository.update(expense);
         return new RegisteredExpense(expense.getId(), expense.getMoney().amount(),
                 expense.getMoney().currency().getCurrencyCode(), expense.getDescription(), category.getName(),
-                expense.getSpentOn());
+                expense.getSpentOn(), expense.getMessageRef());
     }
 }

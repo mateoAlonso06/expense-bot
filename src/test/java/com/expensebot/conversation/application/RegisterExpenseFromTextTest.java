@@ -84,7 +84,7 @@ class RegisterExpenseFromTextTest {
         when(registerExpense.execute(any())).thenAnswer(invocation -> {
             RegisterExpenseCommand command = invocation.getArgument(0);
             return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", command.description(),
-                    categoryName, LocalDate.of(2026, 11, 19));
+                    categoryName, LocalDate.of(2026, 11, 19), command.messageRef());
         });
     }
 
@@ -119,7 +119,8 @@ class RegisterExpenseFromTextTest {
         when(expenseExtractor.extract("$15.000 carnicería", List.of("Alimentación", "Otros")))
                 .thenReturn(new Extraction.Found(new ExpenseDraft(new BigDecimal("15000"), "carnicería", "alimentacion")));
         when(registerExpense.execute(any())).thenReturn(new RegisteredExpense(UUID.randomUUID(),
-                new BigDecimal("15000.00"), "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 14)));
+                new BigDecimal("15000.00"), "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 14),
+                UUID.randomUUID()));
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("$15.000 carnicería"));
 
@@ -131,6 +132,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.spentOn()).isNull();
         assertThat(command.sourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(command.originalMessage()).isEqualTo("$15.000 carnicería");
+        assertThat(command.messageRef()).isNotNull();
         assertThat(reply).isEqualTo("✅ Registré carnicería\n💰 $15.000,00 · 🏷️ Alimentación · 📅 14/11/2026");
     }
 

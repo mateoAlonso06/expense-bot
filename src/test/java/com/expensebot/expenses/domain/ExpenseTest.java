@@ -19,16 +19,17 @@ class ExpenseTest {
 
     private static Expense expense(Money money, String description, String originalMessage) {
         return Expense.create(UUID.randomUUID(), Category.OTHER_ID, money, description, DAY,
-                Channel.TELEGRAM, originalMessage);
+                Channel.TELEGRAM, originalMessage, UUID.randomUUID());
     }
 
     @Test
     void createsAnExpenseWithItsOwnIdAndTheGivenData() {
         var userId = UUID.randomUUID();
         var money = new Money(new BigDecimal("15000"), Currency.getInstance("ARS"));
+        var messageRef = UUID.randomUUID();
 
         var expense = Expense.create(userId, Category.OTHER_ID, money, "carnicería", DAY,
-                Channel.TELEGRAM, "$15.000 carnicería");
+                Channel.TELEGRAM, "$15.000 carnicería", messageRef);
 
         assertThat(expense.getId()).isNotNull();
         assertThat(expense.getUserId()).isEqualTo(userId);
@@ -38,6 +39,7 @@ class ExpenseTest {
         assertThat(expense.getSpentOn()).isEqualTo(DAY);
         assertThat(expense.getSourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(expense.getOriginalMessage()).isEqualTo("$15.000 carnicería");
+        assertThat(expense.getMessageRef()).isEqualTo(messageRef);
     }
 
     @Test
@@ -76,7 +78,10 @@ class ExpenseTest {
         var id = UUID.randomUUID();
         var userId = UUID.randomUUID();
 
-        var expense = Expense.restore(id, userId, Category.OTHER_ID, TEN, "café", DAY, Channel.TELEGRAM, "10 café");
+        var messageRef = UUID.randomUUID();
+
+        var expense = Expense.restore(id, userId, Category.OTHER_ID, TEN, "café", DAY, Channel.TELEGRAM, "10 café",
+                messageRef);
 
         assertThat(expense.getId()).isEqualTo(id);
         assertThat(expense.getUserId()).isEqualTo(userId);
@@ -84,6 +89,15 @@ class ExpenseTest {
         assertThat(expense.getDescription()).isEqualTo("café");
         assertThat(expense.getSpentOn()).isEqualTo(DAY);
         assertThat(expense.getOriginalMessage()).isEqualTo("10 café");
+        assertThat(expense.getMessageRef()).isEqualTo(messageRef);
+    }
+
+    @Test
+    void restoresAnExpenseStoredBeforeItHadAMessageRef() {
+        var expense = Expense.restore(UUID.randomUUID(), UUID.randomUUID(), Category.OTHER_ID, TEN, null, DAY,
+                Channel.TELEGRAM, "10", null);
+
+        assertThat(expense.getMessageRef()).isNull();
     }
 
     @Test
@@ -141,17 +155,20 @@ class ExpenseTest {
     @Test
     void requiresEveryOtherField() {
         var user = UUID.randomUUID();
-        assertThatThrownBy(() -> Expense.create(null, Category.OTHER_ID, TEN, null, DAY, Channel.TELEGRAM, "m"))
+        var ref = UUID.randomUUID();
+        assertThatThrownBy(() -> Expense.create(null, Category.OTHER_ID, TEN, null, DAY, Channel.TELEGRAM, "m", ref))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Expense.create(user, null, TEN, null, DAY, Channel.TELEGRAM, "m"))
+        assertThatThrownBy(() -> Expense.create(user, null, TEN, null, DAY, Channel.TELEGRAM, "m", ref))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, null, null, DAY, Channel.TELEGRAM, "m"))
+        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, null, null, DAY, Channel.TELEGRAM, "m", ref))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, null, Channel.TELEGRAM, "m"))
+        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, null, Channel.TELEGRAM, "m", ref))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, DAY, null, "m"))
+        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, DAY, null, "m", ref))
                 .isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, DAY, Channel.TELEGRAM, null))
+        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, DAY, Channel.TELEGRAM, null, ref))
+                .isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> Expense.create(user, Category.OTHER_ID, TEN, null, DAY, Channel.TELEGRAM, "m", null))
                 .isInstanceOf(NullPointerException.class);
     }
 }

@@ -85,7 +85,7 @@ class ExpenseControllerTest {
     @Test
     void editsTheExpenseOfTheUserInTheToken() throws Exception {
         when(editExpense.execute(any())).thenReturn(new RegisteredExpense(EXPENSE, new BigDecimal("12500.00"),
-                "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 13)));
+                "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 13), UUID.randomUUID()));
 
         patchExpense("{\"amount\": 12500}")
                 .andExpect(status().isOk())

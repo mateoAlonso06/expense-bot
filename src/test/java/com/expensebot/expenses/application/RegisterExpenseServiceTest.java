@@ -37,6 +37,7 @@ class RegisterExpenseServiceTest {
     private static final ZoneId BUENOS_AIRES = ZoneId.of("America/Argentina/Buenos_Aires");
     private static final Category OTHER = Category.restore(Category.OTHER_ID, "Otros", true);
     private static final Category FOOD = Category.restore(UUID.randomUUID(), "Alimentación", false);
+    private static final UUID MESSAGE_REF = UUID.randomUUID();
 
     @Mock
     private ExpenseRepository expenseRepository;
@@ -54,7 +55,7 @@ class RegisterExpenseServiceTest {
 
     private RegisterExpenseCommand command(String amount, UUID categoryId, LocalDate spentOn) {
         return new RegisterExpenseCommand(userId, new BigDecimal(amount), "carnicería", categoryId, spentOn,
-                Channel.TELEGRAM, "$15.000 carnicería");
+                Channel.TELEGRAM, "$15.000 carnicería", MESSAGE_REF);
     }
 
     private Expense stored() {
@@ -111,6 +112,7 @@ class RegisterExpenseServiceTest {
         assertThat(expense.getUserId()).isEqualTo(userId);
         assertThat(expense.getSourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(expense.getOriginalMessage()).isEqualTo("$15.000 carnicería");
+        assertThat(expense.getMessageRef()).isEqualTo(MESSAGE_REF);
     }
 
     @Test
@@ -125,6 +127,7 @@ class RegisterExpenseServiceTest {
         assertThat(result.description()).isEqualTo("carnicería");
         assertThat(result.categoryName()).isEqualTo("Alimentación");
         assertThat(result.spentOn()).isEqualTo(LocalDate.of(2026, 11, 13));
+        assertThat(result.messageRef()).isEqualTo(MESSAGE_REF);
     }
 
     @Test

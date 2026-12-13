@@ -56,13 +56,14 @@ public class RegisterExpenseService implements RegisterExpenseUseCase {
 
     private Expense toExpense(RegisterExpenseCommand command, Category category, LocalDate spentOn) {
         return Expense.create(command.userId(), category.getId(), new Money(command.amount(), currency),
-                command.description(), spentOn, command.sourceChannel(), command.originalMessage());
+                command.description(), spentOn, command.sourceChannel(), command.originalMessage(),
+                command.messageRef());
     }
 
     private static RegisteredExpense toRegisteredExpense(Expense expense, Category category) {
         return new RegisteredExpense(expense.getId(), expense.getMoney().amount(),
                 expense.getMoney().currency().getCurrencyCode(), expense.getDescription(), category.getName(),
-                expense.getSpentOn());
+                expense.getSpentOn(), expense.getMessageRef());
     }
 
     /** "Today" is the user's calendar day, not UTC's: at 22:00 in Buenos Aires it is already tomorrow in UTC. */

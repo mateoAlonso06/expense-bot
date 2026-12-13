@@ -236,8 +236,9 @@ class RegisterExpenseFromText {
                                    List<CategoryView> categories) {
         UUID categoryId = CategoryMatcher.match(draft.categoryName(), categories).orElse(null);
         try {
+            // One ref per incoming message: a correction without a reference uses it to find what this message stored.
             RegisteredExpense stored = registerExpense.execute(new RegisterExpenseCommand(userId, draft.amount(),
-                    draft.description(), categoryId, null, message.channel(), originalMessage));
+                    draft.description(), categoryId, null, message.channel(), originalMessage, UUID.randomUUID()));
             return Optional.of(registeredText(stored));
         } catch (IllegalArgumentException e) {
             // The model read something the expense rules reject (for example a zero amount or too many decimals).

@@ -39,9 +39,9 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
     public void save(Expense expense) {
         jdbcClient
                 .sql("INSERT INTO expense (id, user_id, category_id, amount, currency, description, spent_on, "
-                        + "source_channel, original_message) "
+                        + "source_channel, original_message, message_ref) "
                         + "VALUES (:id, :userId, :categoryId, :amount, :currency, :description, :spentOn, "
-                        + ":sourceChannel, :originalMessage)")
+                        + ":sourceChannel, :originalMessage, :messageRef)")
                 .param("id", expense.getId())
                 .param("userId", expense.getUserId())
                 .param("categoryId", expense.getCategoryId())
@@ -51,6 +51,7 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                 .param("spentOn", Date.valueOf(expense.getSpentOn()))
                 .param("sourceChannel", expense.getSourceChannel().name())
                 .param("originalMessage", expense.getOriginalMessage())
+                .param("messageRef", expense.getMessageRef())
                 .update();
     }
 
@@ -59,7 +60,7 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
     public Optional<Expense> findByIdAndUserId(UUID id, UUID userId) {
         return jdbcClient
                 .sql("SELECT id, user_id, category_id, amount, currency, description, spent_on, source_channel, "
-                        + "original_message FROM expense WHERE id = :id AND user_id = :userId")
+                        + "original_message, message_ref FROM expense WHERE id = :id AND user_id = :userId")
                 .param("id", id)
                 .param("userId", userId)
                 .query((rs, rowNum) -> Expense.restore(
@@ -70,7 +71,8 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                         rs.getString("description"),
                         rs.getObject("spent_on", LocalDate.class),
                         Channel.valueOf(rs.getString("source_channel")),
-                        rs.getString("original_message")))
+                        rs.getString("original_message"),
+                        rs.getObject("message_ref", UUID.class)))
                 .optional();
     }
 
@@ -95,7 +97,8 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
     @Override
     public List<RegisteredExpense> findRecent(UUID userId, Channel channel, Instant since) {
         return jdbcClient
-                .sql("SELECT e.id, e.amount, e.currency, e.description, c.name AS category_name, e.spent_on "
+                .sql("SELECT e.id, e.amount, e.currency, e.description, c.name AS category_name, e.spent_on, "
+                        + "e.message_ref "
                         + "FROM expense e JOIN category c ON c.id = e.category_id "
                         + "WHERE e.user_id = :userId AND e.source_channel = :channel AND e.created_at >= :since "
                         + "ORDER BY e.created_at DESC, e.id DESC")
@@ -109,7 +112,8 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                         rs.getString("currency"),
                         rs.getString("description"),
                         rs.getString("category_name"),
-                        rs.getObject("spent_on", LocalDate.class)))
+                        rs.getObject("spent_on", LocalDate.class),
+                        rs.getObject("message_ref", UUID.class)))
                 .list();
     }
 

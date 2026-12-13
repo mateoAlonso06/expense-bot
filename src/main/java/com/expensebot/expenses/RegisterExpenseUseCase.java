@@ -1,11 +1,17 @@
 package com.expensebot.expenses;
 
-/** Stores an expense for a user, filling in the category, date and currency the caller did not provide. */
+import java.util.List;
+
+/**
+ * Stores the expenses of one message (usually one), all or none, filling in the category, date and currency the
+ * caller did not provide.
+ */
 public interface RegisterExpenseUseCase {
 
     /**
-     * @throws UnknownCategoryException if the category does not exist
-     * @throws IllegalArgumentException if the amount is invalid
+     * @return the stored expenses, in the order of the commands
+     * @throws UnknownCategoryException if a category does not exist; nothing is stored
+     * @throws IllegalArgumentException if there are no commands or an amount is invalid; nothing is stored
      */
-    RegisteredExpense execute(RegisterExpenseCommand command);
+    List<RegisteredExpense> execute(List<RegisterExpenseCommand> commands);
 }

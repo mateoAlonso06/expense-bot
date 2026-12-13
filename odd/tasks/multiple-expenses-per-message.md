@@ -22,13 +22,14 @@ Today a message stores at most one expense. Users report a whole outing at once 
   ```
 - **Single-expense messages work exactly as today** (same reply, same flow).
 - **Corrections after several items.** Every new expense gets a `message_ref` (a UUID generated once per incoming message, shared by all its expenses; `NULL` only for rows stored before the migration). A correction without a reference takes the most recent expense as today, then keeps the recent expenses with its same `message_ref`: one → corrected directly; several → the numbered list and the `PendingCorrection` + `CandidatePicker` flow from #61 ("🔎 Ese mensaje registró 3 gastos: … ¿Cuál querés corregir?"). A correction with a reference ("no, el café eran 2000") is unchanged.
+- **Noted for #23:** cap the number of custom categories per user: every category goes into the LLM prompt and is a lookup.
 - **Out of scope:** voice notes (they reuse this flow once #17 transcribes them); receipts (#16); custom categories (#23).
 - **Discarded:** storing the items and comparing them with the stated total (taxes, tips, discounts and rounding make the sum differ, and the total is what was paid); a purchase entity; grouping by comparing `original_message` text (two identical messages would look like one); the Telegram `update_id` as the group id (ties the domain to a channel); filling `message_ref` only for multi-item messages (adds a null special case for nothing).
 
 ## Design in code
 - Flyway `V10`: `ALTER TABLE expense ADD COLUMN message_ref UUID` (nullable). No index: the filter runs in Java over the short list of recent expenses.
 - `expenses`: `Expense` gains `messageRef`; `RegisterExpenseCommand` and `RegisteredExpense` gain `messageRef`; the adapter writes it on insert and reads it in `findRecent` (same query, one more column).
-- `expenses`: registering several commands in one `@Transactional` call (all or none).
+- `expenses`: `RegisterExpenseUseCase` has one method, `execute(List<RegisterExpenseCommand>)`, one `@Transactional` call (all or none); a single expense is a list of one.
 - `conversation`: `Extraction` gains a sealed variant with the list of item drafts plus the descriptions of the items without an amount; every `switch` over `Extraction` handles it. While a clarification is pending, a multi-item message is a new message, as a single new purchase is today.
 - `conversation`: the expense prompt and its response schema allow a list of items, with the rules above (total → one expense; separate amounts → items; heading → category context).
 - `CorrectRecentExpense`: without a reference, the candidates are the recent expenses sharing the most recent one's `message_ref`.
@@ -41,8 +42,8 @@ Today a message stores at most one expense. Users report a whole outing at once 
 
 ## Tasks
 - [x] P1 — `message_ref`: V10 migration, domain field, command/record, insert and `findRecent`; the single-expense path generates one ref per message. Tests: domain, persistence (Testcontainers), use case.
-- [ ] P2 — Register several expenses all or none in `expenses` (one transaction). Tests: all stored with the same ref; one invalid → none stored.
-- [ ] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored). Tests with a mocked extractor; single-expense tests unchanged.
+- [x] P2 — Register several expenses all or none in `expenses` (one transaction). Tests: all stored with the same ref; one invalid → none stored.
+- [ ] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
 - [ ] P4 — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`; eval cases (total with detail, separate amounts, heading, missing amount) scored per item.
 - [ ] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
 - [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
@@ -62,8 +63,9 @@ Today a message stores at most one expense. Users report a whole outing at once 
 
 ## Progress
 - Design agreed in conversation (2026-12-13).
-- P1 done on branch `feat/multiple-expenses-per-message` (not committed, waiting for review): targeted tests pass (ExpenseTest 13, ExpensePersistenceAdapterTest 24, RegisterExpenseServiceTest 9, RegisterExpenseFromTextTest 24, ArchitectureTest 5, ...); full suite 468 run, 0 failures, 0 errors, 1 skipped (opt-in OpenAiConnectionTest).
+- P1 committed (`bd1f2b8`): full suite 468 run, 0 failures, 1 skipped.
+- P2 done (not committed, waiting for review). After review: the use case has one method, `execute(List<RegisterExpenseCommand>)` (a single-expense message passes a list of one), categories load in one query (`CategoryRepository.findAllById`), no `Prepared` record. RegisterExpenseServiceTest 14, RegisterExpenseServiceTransactionTest 2 (rollback test checked to fail without `@Transactional`), CategoryPersistenceAdapterTest 5, RegisterExpenseFromTextTest 24, ExpenseHistoryFlowTest 4; full suite 476 run, 0 failures, 0 errors, 1 skipped.
 - Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
 
 ## Next step
-P2 after P1 is reviewed and committed.
+P3 after P2 is reviewed and committed.

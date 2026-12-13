@@ -82,9 +82,10 @@ class RegisterExpenseFromTextTest {
     /** The stored expense echoes the description it was given, as the real use case does. */
     private void storingAnswers(String amount, String categoryName) {
         when(registerExpense.execute(any())).thenAnswer(invocation -> {
-            RegisterExpenseCommand command = invocation.getArgument(0);
-            return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", command.description(),
-                    categoryName, LocalDate.of(2026, 11, 19), command.messageRef());
+            List<RegisterExpenseCommand> commands = invocation.getArgument(0);
+            RegisterExpenseCommand command = commands.getFirst();
+            return List.of(new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS",
+                    command.description(), categoryName, LocalDate.of(2026, 11, 19), command.messageRef()));
         });
     }
 
@@ -101,10 +102,11 @@ class RegisterExpenseFromTextTest {
         return new Extraction.Found(new ExpenseDraft(new BigDecimal(amount), null, null));
     }
 
+    /** The only command of the only call: a single-expense message stores a list of one. */
     private RegisterExpenseCommand registeredCommand() {
-        var command = ArgumentCaptor.forClass(RegisterExpenseCommand.class);
-        verify(registerExpense).execute(command.capture());
-        return command.getValue();
+        ArgumentCaptor<List<RegisterExpenseCommand>> commands = ArgumentCaptor.captor();
+        verify(registerExpense).execute(commands.capture());
+        return commands.getValue().getFirst();
     }
 
     private PendingClarification savedQuestion() {
@@ -118,9 +120,9 @@ class RegisterExpenseFromTextTest {
         when(listCategories.execute()).thenReturn(CATALOG);
         when(expenseExtractor.extract("$15.000 carnicería", List.of("Alimentación", "Otros")))
                 .thenReturn(new Extraction.Found(new ExpenseDraft(new BigDecimal("15000"), "carnicería", "alimentacion")));
-        when(registerExpense.execute(any())).thenReturn(new RegisteredExpense(UUID.randomUUID(),
+        when(registerExpense.execute(any())).thenReturn(List.of(new RegisteredExpense(UUID.randomUUID(),
                 new BigDecimal("15000.00"), "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 14),
-                UUID.randomUUID()));
+                UUID.randomUUID())));
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("$15.000 carnicería"));
 

@@ -96,6 +96,32 @@ public sealed interface Extraction {
     }
 
     /**
+     * Several separate purchases and no total that groups them ("nafta 5000, café 1500, diario 800"). A message that
+     * states a total ("gasté 50000 en el super: leche 2000, ...") is one expense for the total, read as {@link Found}.
+     *
+     * @param items         the purchases with a clear amount, in the order of the message
+     * @param withoutAmount the purchases without a clear amount (none, or several possible ones), in the order of the
+     *                      message; each one says what was bought
+     */
+    record SeveralPurchases(List<ExpenseDraft> items, List<MissingAmount> withoutAmount) implements Extraction {
+        public SeveralPurchases {
+            items = List.copyOf(items);
+            withoutAmount = List.copyOf(withoutAmount);
+            if (items.size() + withoutAmount.size() < 2) {
+                throw new IllegalArgumentException("Several purchases need at least two items");
+            }
+            if (!withoutAmount.stream().allMatch(MissingAmount::describesAPurchase)) {
+                throw new IllegalArgumentException("An item without an amount must say what was bought");
+            }
+        }
+
+        @Override
+        public boolean describesAPurchase() {
+            return true;
+        }
+    }
+
+    /**
      * The model did not answer in the expected format, so nothing can be read from it.
      */
     record Unreadable() implements Extraction {

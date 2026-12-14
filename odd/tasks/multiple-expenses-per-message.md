@@ -10,7 +10,7 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - **A stated total is one expense.** "gasté 50000 en carrefour" and "gasté 50000 en carrefour: leche 2000, queso 5000…" both store one expense of $50.000; the detail stays in `original_message`. No comparison of the total with the sum of the items, no warning, no spreading of discounts or taxes. A receipt (#16) follows the same rule later: one expense for the total, category from the merchant.
 - **Separate amounts without a total are several expenses.** "nafta 5000, café 1500, diario 800" → 3 expenses. "en el super: leche 2000, queso 5000" → 2 expenses.
 - **A heading is context only.** "fui al super:" helps pick each item's category; there is no "purchase" entity and no data-model change for grouping.
-- **Items without an amount.** The items with an amount are stored. If exactly one item has no amount, the bot asks for it reusing `PendingClarification` (the answer stores it as a new expense of its own). If two or more have no amount, the bot stores the rest and says which were not stored ("No registré fideos ni paleta porque no tenían monto. Mandámelos con el monto."). An item with two possible amounts is treated as an item without an amount (assumption, to confirm in review).
+- **Items without an amount.** The items with an amount are stored. If exactly one item has no amount, the bot asks for it reusing `PendingClarification` (the answer stores it as a new expense of its own). If two or more have no amount, they are not kept anywhere (only one question can wait per user and channel; a queue of questions would mean a long back and forth): the bot stores the rest and says which were not stored ("No registré fideos ni paleta porque no tenían monto. Mandámelos con el monto."). An item with two possible amounts is treated as an item without an amount (assumption, to confirm in review).
 - **All or none.** The expenses of one message are inserted in one transaction in `expenses`.
 - **Reply.** One summary listing every stored expense and the total:
   ```
@@ -43,7 +43,7 @@ Today a message stores at most one expense. Users report a whole outing at once 
 ## Tasks
 - [x] P1 — `message_ref`: V10 migration, domain field, command/record, insert and `findRecent`; the single-expense path generates one ref per message. Tests: domain, persistence (Testcontainers), use case.
 - [x] P2 — Register several expenses all or none in `expenses` (one transaction). Tests: all stored with the same ref; one invalid → none stored.
-- [ ] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
+- [x] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
 - [ ] P4 — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`; eval cases (total with detail, separate amounts, heading, missing amount) scored per item.
 - [ ] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
 - [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
@@ -64,8 +64,9 @@ Today a message stores at most one expense. Users report a whole outing at once 
 ## Progress
 - Design agreed in conversation (2026-12-13).
 - P1 committed (`bd1f2b8`): full suite 468 run, 0 failures, 1 skipped.
-- P2 done (not committed, waiting for review). After review: the use case has one method, `execute(List<RegisterExpenseCommand>)` (a single-expense message passes a list of one), categories load in one query (`CategoryRepository.findAllById`), no `Prepared` record. RegisterExpenseServiceTest 14, RegisterExpenseServiceTransactionTest 2 (rollback test checked to fail without `@Transactional`), CategoryPersistenceAdapterTest 5, RegisterExpenseFromTextTest 24, ExpenseHistoryFlowTest 4; full suite 476 run, 0 failures, 0 errors, 1 skipped.
+- P2 committed (`bc057e6`): the use case has one method, `execute(List<RegisterExpenseCommand>)`; categories load in one query. Full suite 476 run, 0 failures, 1 skipped.
+- P3 committed: `Extraction.SeveralPurchases(items, withoutAmount)`; cap `MAX_PURCHASES = 20`. RegisterExpenseFromTextTest 32, ExtractionTest 4, ArchitectureTest 5; full suite 485 run, 0 failures, 0 errors, 1 skipped. Nested calls split into named local variables (readability rule agreed with the user). The extractor does not produce the variant yet (P4).
 - Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
 
 ## Next step
-P3 after P2 is reviewed and committed.
+P4 after P3 is reviewed and committed.

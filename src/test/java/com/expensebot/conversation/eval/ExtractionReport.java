@@ -220,6 +220,8 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             case Extraction.MissingAmount(var description, var category) -> category;
             case Extraction.AmbiguousAmount ambiguous -> ambiguous.categoryName();
             case Extraction.Correction correction -> correction.categoryName();
+            // one category per item; scored per item once the dataset has multi-item cases
+            case Extraction.SeveralPurchases several -> null;
             case Extraction.Unreadable() -> null;
         });
     }
@@ -230,6 +232,7 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             case Extraction.MissingAmount(var description, var category) -> description;
             case Extraction.AmbiguousAmount ambiguous -> ambiguous.description();
             case Extraction.Correction correction -> correction.description();
+            case Extraction.SeveralPurchases several -> null;
             case Extraction.Unreadable() -> null;
         });
     }
@@ -243,6 +246,8 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
                     description == null ? "not an expense" : "ask amount";
             case Extraction.Correction correction -> correction.amount() == null
                     ? "correction" : "correction to " + correction.amount().toPlainString();
+            case Extraction.SeveralPurchases several ->
+                    (several.items().size() + several.withoutAmount().size()) + " purchases";
             case Extraction.Unreadable() -> "unreadable answer";
         };
     }

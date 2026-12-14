@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Tag("unit")
 class ExtractionTest {
@@ -41,5 +42,18 @@ class ExtractionTest {
         assertThat(new Extraction.Correction(BigDecimal.TEN, null, null, "la nafta").onlyChangesTheAmount()).isFalse();
         assertThat(new Extraction.Correction(BigDecimal.TEN, null, "Salud", null).onlyChangesTheAmount()).isFalse();
         assertThat(new Extraction.Correction(null, "asado", null, null).onlyChangesTheAmount()).isFalse();
+    }
+
+    @Test
+    void severalPurchasesNeedAtLeastTwoAndEachOneWithoutAmountSaysWhatWasBought() {
+        var nafta = new ExpenseDraft(BigDecimal.TEN, "nafta", null);
+
+        assertThat(new Extraction.SeveralPurchases(List.of(nafta), List.of(new Extraction.MissingAmount("café", null)))
+                .describesAPurchase()).isTrue();
+        assertThatThrownBy(() -> new Extraction.SeveralPurchases(List.of(nafta), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new Extraction.SeveralPurchases(List.of(nafta),
+                List.of(new Extraction.MissingAmount(null, null))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 }

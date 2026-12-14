@@ -15,13 +15,16 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Registers the expense a linked user wrote as free text: the {@link ExpenseExtractor} reads it, the category name is
- * matched against the catalog, and {@link RegisterExpenseUseCase} stores it. When the amount is missing or ambiguous
+ * matched against the catalog, and {@link RegisterExpenseUseCase} stores it. A message with several separate purchases
+ * stores one expense per purchase, all or none, with one summary. When the amount is missing or ambiguous
  * nothing is stored: the bot asks for it and keeps a {@link PendingClarification} until the user answers, writes a new
  * expense, or the question expires.
  * <p>
@@ -50,6 +53,12 @@ class RegisterExpenseFromText {
     static final String REGISTERED = "✅ Registré %s\n%s";
     static final String REGISTERED_WITHOUT_DESCRIPTION = "✅ Registré el gasto\n%s";
     static final String OVER_QUOTA = "Llegaste al límite de %d mensajes por hoy. Se renueva a las 00:00.";
+    static final String REGISTERED_SEVERAL = "✅ Registré %d gastos:\n%s\nTotal %s";
+    static final String NOT_REGISTERED = "No registré %s porque no tenían monto. Mandámelos con el monto.";
+    static final String TOO_MANY_PURCHASES = "Puedo registrar hasta %d gastos por mensaje. Mandámelos en partes.";
+    // A bound on what one message can store: a list longer than this is more likely a paste or a receipt than a
+    // shopping trip, and it keeps the summary readable in a chat.
+    static final int MAX_PURCHASES = 20;
 
     private final ListCategoriesUseCase listCategories;
     private final RegisterExpenseUseCase registerExpense;
@@ -136,7 +145,9 @@ class RegisterExpenseFromText {
         Instant questionExpiresAt = now.plus(clarificationTtl);
         return switch (extraction) {
             case Extraction.Found(ExpenseDraft draft) ->
-                    store(userId, message, draft, message.text(), categories).orElse(REPHRASE);
+                    storeOne(userId, message, draft, message.text(), categories).orElse(REPHRASE);
+            case Extraction.SeveralPurchases several ->
+                    storeSeveral(several, userId, message, categories, questionExpiresAt);
             case Extraction.MissingAmount missing when missing.describesAPurchase() -> {
                 PendingClarification question = PendingClarification.missingAmount(userId, message.channel(),
                         message.text(), missing.description(), missing.categoryName(), questionExpiresAt);
@@ -175,6 +186,11 @@ class RegisterExpenseFromText {
                     newMessage(extraction, userId, message, categories, now);
             case Extraction.AmbiguousAmount ambiguous when ambiguous.describesAPurchase() ->
                     newMessage(extraction, userId, message, categories, now);
+            // New expenses: the old question is dropped, and replaced if one of them needs its own.
+            case Extraction.SeveralPurchases several -> {
+                pendingClarifications.delete(userId, message.channel());
+                yield newMessage(extraction, userId, message, categories, now);
+            }
             // "15000": the answer.
             case Extraction.Found(ExpenseDraft answer) ->
                     complete(question, answer.amount(), userId, message, categories);
@@ -199,7 +215,7 @@ class RegisterExpenseFromText {
     private String complete(PendingClarification question, BigDecimal amount, UUID userId, IncomingMessage message,
                             List<CategoryView> categories) {
         var completed = new ExpenseDraft(amount, question.getDescription(), question.getCategoryName());
-        Optional<String> summary = store(userId, message, completed, question.getOriginalMessage(), categories);
+        Optional<String> summary = storeOne(userId, message, completed, question.getOriginalMessage(), categories);
         if (summary.isEmpty()) {
             // the expense rules reject the amount (for example 0)
             return ASK_AGAIN + questionText(question);
@@ -230,17 +246,72 @@ class RegisterExpenseFromText {
     }
 
     /**
+     * Stores the purchases with an amount in one call (all or none) and asks for the one without an amount, if there
+     * is exactly one; with more, it says which were not stored instead of asking several questions in a row.
+     */
+    private String storeSeveral(Extraction.SeveralPurchases several, UUID userId, IncomingMessage message,
+                                List<CategoryView> categories, Instant questionExpiresAt) {
+        if (several.items().size() + several.withoutAmount().size() > MAX_PURCHASES) {
+            return TOO_MANY_PURCHASES.formatted(MAX_PURCHASES);
+        }
+        List<String> reply = new ArrayList<>();
+        if (!several.items().isEmpty()) {
+            Optional<List<RegisteredExpense>> stored = store(userId, message, several.items(), message.text(),
+                    categories);
+            if (stored.isEmpty()) {
+                return REPHRASE;
+            }
+            String summary = registeredText(stored.get());
+            reply.add(summary);
+        }
+        List<Extraction.MissingAmount> withoutAmount = several.withoutAmount();
+        if (withoutAmount.size() == 1) {
+            Extraction.MissingAmount missing = withoutAmount.getFirst();
+            PendingClarification question = PendingClarification.missingAmount(userId, message.channel(),
+                    message.text(), missing.description(), missing.categoryName(), questionExpiresAt);
+            String questionText = saveAndAsk(question);
+            reply.add(questionText);
+        } else if (!withoutAmount.isEmpty()) {
+            // Not kept anywhere on purpose: only one question can wait per user and channel (the key of
+            // pending_clarification), and asking for each in turn would need a queue and a long back and forth.
+            // Resending them in one message with their amounts is faster. Revisit if real usage shows it often.
+            String notRegistered = NOT_REGISTERED.formatted(names(withoutAmount));
+            reply.add(notRegistered);
+        }
+        return String.join("\n\n", reply);
+    }
+
+    /** "fideos ni paleta", "fideos, paleta ni queso". */
+    private static String names(List<Extraction.MissingAmount> purchases) {
+        List<String> names = purchases.stream().map(Extraction.MissingAmount::description).toList();
+        return String.join(", ", names.subList(0, names.size() - 1)) + " ni " + names.getLast();
+    }
+
+    /**
      * @return the summary for the user, or empty when the expense rules reject what was read
      */
-    private Optional<String> store(UUID userId, IncomingMessage message, ExpenseDraft draft, String originalMessage,
-                                   List<CategoryView> categories) {
-        UUID categoryId = CategoryMatcher.match(draft.categoryName(), categories).orElse(null);
+    private Optional<String> storeOne(UUID userId, IncomingMessage message, ExpenseDraft draft, String originalMessage,
+                                      List<CategoryView> categories) {
+        return store(userId, message, List.of(draft), originalMessage, categories)
+                .map(stored -> registeredText(stored.getFirst()));
+    }
+
+    /**
+     * @return the stored expenses, or empty when the expense rules reject one of them (then none is stored)
+     */
+    private Optional<List<RegisteredExpense>> store(UUID userId, IncomingMessage message, List<ExpenseDraft> drafts,
+                                                    String originalMessage, List<CategoryView> categories) {
+        // One ref per incoming message: a correction without a reference uses it to find what this message stored.
+        UUID messageRef = UUID.randomUUID();
+        List<RegisterExpenseCommand> commands = drafts.stream()
+                .map(draft -> {
+                    UUID categoryId = CategoryMatcher.match(draft.categoryName(), categories).orElse(null);
+                    return new RegisterExpenseCommand(userId, draft.amount(), draft.description(), categoryId, null,
+                            message.channel(), originalMessage, messageRef);
+                })
+                .toList();
         try {
-            // One ref per incoming message: a correction without a reference uses it to find what this message stored.
-            RegisteredExpense stored = registerExpense.execute(List.of(new RegisterExpenseCommand(userId,
-                    draft.amount(), draft.description(), categoryId, null, message.channel(), originalMessage,
-                    UUID.randomUUID()))).getFirst();
-            return Optional.of(registeredText(stored));
+            return Optional.of(registerExpense.execute(commands));
         } catch (IllegalArgumentException e) {
             // The model read something the expense rules reject (for example a zero amount or too many decimals).
             // The use case also throws this for an unknown category, which only happens if the category was deleted
@@ -249,6 +320,34 @@ class RegisterExpenseFromText {
                     message.channel(), message.eventId(), e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /**
+     * One expense: the usual summary. Several: one line each and the total.
+     * <pre>
+     * ✅ Registré 2 gastos:
+     * • nafta · $5.000 · Transporte
+     * • café · $1.500 · Alimentación
+     * Total $6.500
+     * </pre>
+     */
+    private static String registeredText(List<RegisteredExpense> stored) {
+        if (stored.size() == 1) {
+            return registeredText(stored.getFirst());
+        }
+        String lines = stored.stream()
+                .map(RegisterExpenseFromText::line)
+                .collect(Collectors.joining("\n"));
+        BigDecimal total = stored.stream().map(RegisteredExpense::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        String totalText = ExpenseText.money(total);
+        return REGISTERED_SEVERAL.formatted(stored.size(), lines, totalText);
+    }
+
+    /** "• nafta · $5.000 · Transporte" */
+    private static String line(RegisteredExpense expense) {
+        String name = expense.description() == null ? "gasto" : expense.description();
+        String amount = ExpenseText.money(expense.amount());
+        return "• %s · %s · %s".formatted(name, amount, expense.categoryName());
     }
 
     /**

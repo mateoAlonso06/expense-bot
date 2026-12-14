@@ -44,7 +44,8 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - [x] P1 — `message_ref`: V10 migration, domain field, command/record, insert and `findRecent`; the single-expense path generates one ref per message. Tests: domain, persistence (Testcontainers), use case.
 - [x] P2 — Register several expenses all or none in `expenses` (one transaction). Tests: all stored with the same ref; one invalid → none stored.
 - [x] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
-- [ ] P4 — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`; eval cases (total with detail, separate amounts, heading, missing amount) scored per item.
+- [x] P4a — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`.
+- [ ] P4b — Eval cases (total with detail, separate amounts, heading, missing amount) scored per item; the user runs the eval. Split from P4 because the eval has its own case/outcome/metrics/report classes.
 - [ ] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
 - [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
 
@@ -66,7 +67,8 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - P1 committed (`bd1f2b8`): full suite 468 run, 0 failures, 1 skipped.
 - P2 committed (`bc057e6`): the use case has one method, `execute(List<RegisterExpenseCommand>)`; categories load in one query. Full suite 476 run, 0 failures, 1 skipped.
 - P3 committed: `Extraction.SeveralPurchases(items, withoutAmount)`; cap `MAX_PURCHASES = 20`. RegisterExpenseFromTextTest 32, ExtractionTest 4, ArchitectureTest 5; full suite 485 run, 0 failures, 0 errors, 1 skipped. Nested calls split into named local variables (readability rule agreed with the user). The extractor does not produce the variant yet (P4).
+- P4a committed: `ExtractedExpense.items` + `ExtractedItem`; prompt rules for a stated total, separate purchases, headings and items without an amount. SpringAiExpenseExtractorTest 23 (5 new); full suite 490 run, 0 failures, 0 errors, 1 skipped.
 - Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
 
 ## Next step
-P4 after P3 is reviewed and committed.
+P4b after P4a is reviewed and committed.

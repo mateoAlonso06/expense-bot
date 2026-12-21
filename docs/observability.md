@@ -16,7 +16,7 @@ Tags on both:
 | Tag | Values |
 |---|---|
 | `expensebot_use_case` | `classify-intent` (expense or correction), `read-expense`, `read-correction`, `pick-candidate` (which expense a correction is for, when it named several); `unknown` for a call without one |
-| `gen_ai_request_model`, `gen_ai_response_model` | e.g. `gpt-4o-mini` |
+| `gen_ai_request_model`, `gen_ai_response_model` | e.g. `gpt-6-luna` |
 | `gen_ai_system`, `gen_ai_operation_name` | `openai`, `chat` |
 | `error` | `none`, or the exception name of a failed call |
 

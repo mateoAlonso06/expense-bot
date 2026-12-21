@@ -45,7 +45,7 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - [x] P2 — Register several expenses all or none in `expenses` (one transaction). Tests: all stored with the same ref; one invalid → none stored.
 - [x] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
 - [x] P4a — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`.
-- [ ] P4b — Eval cases (total with detail, separate amounts, heading, missing amount) scored per item; the user runs the eval. Split from P4 because the eval has its own case/outcome/metrics/report classes.
+- [x] P4b — Eval cases (total with detail, separate amounts, heading, missing amount) scored per item; the user runs the eval. Split from P4 because the eval has its own case/outcome/metrics/report classes.
 - [ ] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
 - [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
 
@@ -68,7 +68,10 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - P2 committed (`bc057e6`): the use case has one method, `execute(List<RegisterExpenseCommand>)`; categories load in one query. Full suite 476 run, 0 failures, 1 skipped.
 - P3 committed: `Extraction.SeveralPurchases(items, withoutAmount)`; cap `MAX_PURCHASES = 20`. RegisterExpenseFromTextTest 32, ExtractionTest 4, ArchitectureTest 5; full suite 485 run, 0 failures, 0 errors, 1 skipped. Nested calls split into named local variables (readability rule agreed with the user). The extractor does not produce the variant yet (P4).
 - P4a committed: `ExtractedExpense.items` + `ExtractedItem`; prompt rules for a stated total, separate purchases, headings and items without an amount. SpringAiExpenseExtractorTest 23 (5 new); full suite 490 run, 0 failures, 0 errors, 1 skipped.
+- P4b: dataset +6 cases (60): 4 several purchases (separate amounts, heading, one without amount, one per line) and 2 stated totals. `ExtractionCase.items`, kind SEVERAL; per-purchase metrics `items` and `itemCategory` (summary, report.md, report.json; not in the HISTORY row, whose columns stay as they are). Full suite 500 run, 0 failures, 0 errors, 1 skipped. Pending: the user runs the eval.
 - Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
+- P4b eval runs: ordered steps broke "gasté 3000" and the stated total (56/60); a stated total now wins over items in Java; a "single amount" step fixed "gasté 3000" but lost the item without an amount (57/60, items 8/10), so the single amount became the fallback rule.
+- 2026-12-21: OpenAI retires `gpt-4o-mini` on 2027-01-14. Switched to `gpt-6-luna`, reasoning `none` (#45): extraction 60/60 amounts, 48/49 categories, items 10/10; candidate picker 20/20 (18/20 before). Full suite 502 run, 0 failures, 1 skipped.
 
 ## Next step
-P4b after P4a is reviewed and committed.
+P5: a correction without a reference after a multi-item message asks which expense.

@@ -86,6 +86,8 @@ Secrets are never committed. `.env` is ignored by git.
 | `DB_USERNAME` | app, compose | `mateo-local` | Database user |
 | `DB_PASSWORD` | app, compose | `secret` | Database password |
 | `OPENAI_API_KEY` | app | none (required) | OpenAI API key for Spring AI |
+| `OPENAI_MODEL` | app | `gpt-6-luna` | OpenAI model used by every LLM call |
+| `OPENAI_REASONING_EFFORT` | app | `none` | How much the model thinks before it answers. Any other value (e.g. `low`) also requires removing `temperature` from `application.yaml` |
 | `OTLP_ENDPOINT` | app | `http://localhost:4318/v1/traces` | OpenTelemetry traces endpoint |
 | `TELEGRAM_MODE` | app | `webhook` | `polling` (dev) or `webhook` (prod), see [Telegram](#telegram) |
 | `TELEGRAM_BOT_TOKEN` | app | none | Bot token from BotFather. Required in both modes (polling reads updates with it, webhook registration calls the Bot API with it) |
@@ -205,6 +207,12 @@ RUN_LLM_TESTS=true EVAL_RECORD=true EVAL_NOTE="Shorter category rules" ./mvnw te
 ```
 
 With temperature 0 the model is almost, not fully, deterministic: two identical runs can differ by a case or two.
+
+To measure another model, set it for that run only:
+
+```bash
+OPENAI_MODEL=<model> RUN_LLM_TESTS=true ./mvnw test -Dtest=ExtractionEval
+```
 
 The picker that reads the answer to "which expense?" (when a correction names several) has a smaller eval: 20 replies (number, position, name, amount, unclear, something else), one call each, printed as a table with no history:
 

@@ -8,6 +8,7 @@ import com.expensebot.conversation.infrastructure.llm.SpringAiExpenseExtractor;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.ai.chat.client.ChatClientCustomizer;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.model.chat.memory.repository.jdbc.autoconfigure.JdbcChatMemoryRepositoryAutoConfiguration;
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 
@@ -59,12 +61,25 @@ class ExtractionEval {
     @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, JdbcChatMemoryRepositoryAutoConfiguration.class})
     @Import({SpringAiExpenseExtractor.class, IntentClassifier.class})
     static class EvalConfig {
+
+        @Bean
+        RawAnswerRecorder rawAnswerRecorder() {
+            return new RawAnswerRecorder();
+        }
+
+        // Applied by Spring AI to every ChatClient.Builder, so the recorder sees the intent and the reading calls.
+        @Bean
+        ChatClientCustomizer recordRawAnswers(RawAnswerRecorder recorder) {
+            return builder -> builder.defaultAdvisors(recorder);
+        }
     }
 
     @Autowired
     private ExpenseExtractor extractor;
     @Autowired
     private ChatModel chatModel;
+    @Autowired
+    private RawAnswerRecorder recorder;
 
     @Test
     void runsTheDatasetAndWritesTheReport() throws IOException {
@@ -73,13 +88,14 @@ class ExtractionEval {
 
         List<ExtractionOutcome> outcomes = new ArrayList<>();
         for (ExtractionCase c : dataset.cases()) {
+            recorder.clear();
             long start = System.nanoTime();
             Extraction extraction = extractor.extract(c.message(), c.offeredCategories());
             long millis = (System.nanoTime() - start) / 1_000_000;
             String resolved = ExtractionReport.modelCategory(extraction)
                     .map(name -> EvalCategoryResolver.resolve(name, c.offeredCategories(), ExtractionCase.OTHER))
                     .orElse(extraction instanceof Extraction.Unreadable ? null : ExtractionCase.OTHER);
-            outcomes.add(new ExtractionOutcome(c, extraction, resolved, millis));
+            outcomes.add(new ExtractionOutcome(c, extraction, resolved, millis, recorder.answers()));
         }
 
         // The options the model really runs with, not what application.yaml was meant to say.

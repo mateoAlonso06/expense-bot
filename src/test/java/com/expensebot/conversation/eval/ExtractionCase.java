@@ -20,10 +20,21 @@ import java.util.stream.Stream;
  * @param correction       true when the message corrects an expense already recorded. Then amount, description and
  *                         category are the new values (null = unchanged): an unexpected value would overwrite data
  * @param reference        for a correction, how the user names the expense; shown for a human, not scored
+ * @param items            the separate purchases, in the order of the message, when the message has two or more
+ *                         and no total that groups them; each one is scored on its own
  */
 public record ExtractionCase(String id, String message, BigDecimal amount, List<BigDecimal> amountCandidates,
                              String description, String category, List<String> extraCategories, List<String> tags,
-                             Boolean correction, String reference) {
+                             Boolean correction, String reference, List<Item> items) {
+
+    /**
+     * One purchase of a case with several.
+     *
+     * @param amount   null when the purchase has no clear amount: the bot reports it by what was bought
+     * @param category the category the user should end up with; required when there is an amount
+     */
+    public record Item(BigDecimal amount, String description, String category) {
+    }
 
     /** The catalog Flyway seeds, in the same order. */
     public static final List<String> BASE_CATEGORIES =
@@ -42,7 +53,9 @@ public record ExtractionCase(String id, String message, BigDecimal amount, List<
         /** Neither amount nor what was bought: ask to rephrase. */
         NOT_AN_EXPENSE,
         /** It changes an expense already recorded. */
-        CORRECTION
+        CORRECTION,
+        /** Several separate purchases and no total: one expense per purchase. */
+        SEVERAL
     }
 
     public ExtractionCase {
@@ -51,11 +64,23 @@ public record ExtractionCase(String id, String message, BigDecimal amount, List<
         amountCandidates = amountCandidates == null ? List.of() : List.copyOf(amountCandidates);
         extraCategories = extraCategories == null ? List.of() : List.copyOf(extraCategories);
         tags = tags == null ? List.of() : List.copyOf(tags);
+        items = items == null ? List.of() : List.copyOf(items);
+    }
+
+    /** A case with a single purchase, the shape every case had before multi-purchase messages. */
+    public ExtractionCase(String id, String message, BigDecimal amount, List<BigDecimal> amountCandidates,
+                          String description, String category, List<String> extraCategories, List<String> tags,
+                          Boolean correction, String reference) {
+        this(id, message, amount, amountCandidates, description, category, extraCategories, tags, correction,
+                reference, null);
     }
 
     public Kind kind() {
         if (isCorrection()) {
             return Kind.CORRECTION;
+        }
+        if (!items.isEmpty()) {
+            return Kind.SEVERAL;
         }
         if (amount != null) {
             return Kind.FOUND;

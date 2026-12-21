@@ -1,10 +1,13 @@
 package com.expensebot.conversation.eval;
 
+import com.expensebot.conversation.application.EvalCategoryResolver;
+import com.expensebot.conversation.application.ExpenseDraft;
 import com.expensebot.conversation.application.Extraction;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 /**
  * What the extractor returned for one case.
@@ -12,11 +15,18 @@ import java.util.Objects;
  * @param actual           what the extractor reported
  * @param resolvedCategory the category the user would end up with: the model's name resolved the way the app does,
  *                         {@link ExtractionCase#OTHER} when it does not resolve; null only for an unreadable answer
+ * @param rawAnswers       the model's text answers for the case, in call order, before the code read them
  */
 public record ExtractionOutcome(ExtractionCase expected, Extraction actual, String resolvedCategory,
-                                long latencyMillis) {
+                                long latencyMillis, List<String> rawAnswers) {
+
+    /** An outcome without the model's text answers. */
+    public ExtractionOutcome(ExtractionCase expected, Extraction actual, String resolvedCategory, long latencyMillis) {
+        this(expected, actual, resolvedCategory, latencyMillis, List.of());
+    }
 
     public ExtractionOutcome {
+        rawAnswers = rawAnswers == null ? List.of() : List.copyOf(rawAnswers);
         Objects.requireNonNull(expected, "Expected case is required");
         Objects.requireNonNull(actual, "Actual extraction is required");
         if ((actual instanceof Extraction.Unreadable) != (resolvedCategory == null)) {
@@ -42,6 +52,9 @@ public record ExtractionOutcome(ExtractionCase expected, Extraction actual, Stri
                     && sameAmount(correction.amount(), expected.amount())
                     && (correction.description() == null) == (expected.description() == null)
                     && (expected.category() != null || correction.categoryName() == null);
+            case SEVERAL -> actual instanceof Extraction.SeveralPurchases several
+                    && sameAmountsInOrder(several, expectedWithAmount())
+                    && several.withoutAmount().size() == expectedWithoutAmount().size();
             case NOT_AN_EXPENSE -> actual instanceof Extraction.Unreadable
                     || actual instanceof Extraction.MissingAmount(String description, var category)
                     && description == null;
@@ -60,7 +73,63 @@ public record ExtractionOutcome(ExtractionCase expected, Extraction actual, Stri
     }
 
     public boolean failed() {
-        return !amountCorrect() || (expected.category() != null && !categoryCorrect());
+        boolean wrongItemCategory = itemCategory().hits() < itemCategory().total();
+        return !amountCorrect() || (expected.category() != null && !categoryCorrect()) || wrongItemCategory;
+    }
+
+    /**
+     * Each expected purchase read with its amount: the n-th purchase with an amount has the n-th expected amount, and
+     * the n-th purchase without one is reported. Zero of zero for a case without items.
+     */
+    public ExtractionMetrics.Rate itemAmount() {
+        List<ExtractionCase.Item> withAmount = expectedWithAmount();
+        List<ExtractionCase.Item> withoutAmount = expectedWithoutAmount();
+        int hits = 0;
+        if (actual instanceof Extraction.SeveralPurchases several) {
+            List<ExpenseDraft> read = several.items();
+            for (int i = 0; i < withAmount.size() && i < read.size(); i++) {
+                if (read.get(i).amount().compareTo(withAmount.get(i).amount()) == 0) {
+                    hits++;
+                }
+            }
+            hits += Math.min(withoutAmount.size(), several.withoutAmount().size());
+        }
+        return new ExtractionMetrics.Rate(hits, withAmount.size() + withoutAmount.size());
+    }
+
+    /**
+     * Each expected purchase with a category got it, resolved like the app does. Matched by position among the
+     * purchases with an amount, the ones that are stored.
+     */
+    public ExtractionMetrics.Rate itemCategory() {
+        List<ExtractionCase.Item> withAmount = expectedWithAmount();
+        int hits = 0;
+        if (actual instanceof Extraction.SeveralPurchases several) {
+            List<ExpenseDraft> read = several.items();
+            for (int i = 0; i < withAmount.size() && i < read.size(); i++) {
+                String resolved = EvalCategoryResolver.resolve(read.get(i).categoryName(),
+                        expected.offeredCategories(), ExtractionCase.OTHER);
+                if (withAmount.get(i).category().equals(resolved)) {
+                    hits++;
+                }
+            }
+        }
+        return new ExtractionMetrics.Rate(hits, withAmount.size());
+    }
+
+    private List<ExtractionCase.Item> expectedWithAmount() {
+        return expected.items().stream().filter(item -> item.amount() != null).toList();
+    }
+
+    private List<ExtractionCase.Item> expectedWithoutAmount() {
+        return expected.items().stream().filter(item -> item.amount() == null).toList();
+    }
+
+    private static boolean sameAmountsInOrder(Extraction.SeveralPurchases several, List<ExtractionCase.Item> expected) {
+        List<BigDecimal> read = several.items().stream().map(ExpenseDraft::amount).toList();
+        return read.size() == expected.size()
+                && IntStream.range(0, read.size())
+                .allMatch(i -> read.get(i).compareTo(expected.get(i).amount()) == 0);
     }
 
     private static boolean sameAmount(BigDecimal actual, BigDecimal expected) {

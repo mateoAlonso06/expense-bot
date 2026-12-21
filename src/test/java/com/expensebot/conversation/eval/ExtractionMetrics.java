@@ -3,6 +3,7 @@ package com.expensebot.conversation.eval;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -12,11 +13,14 @@ import java.util.function.Predicate;
  *                      asking to rephrase, as the case expects
  * @param category      right category over the cases that expect one
  * @param otherFallback cases that got {@code Other} over the cases that expect another category; lower is better
+ * @param items         purchases read with the right amount (or reported without one) over the purchases of the
+ *                      cases with several; n/a when the dataset has none
+ * @param itemCategory  purchases stored with the right category over the expected purchases with an amount
  * @param byTag         amount and category per tag, sorted by tag name
  * @param failures      cases with a wrong amount or category, in dataset order
  */
-public record ExtractionMetrics(int cases, Rate amount, Rate category, Rate otherFallback,
-                                Map<String, TagMetrics> byTag, List<ExtractionOutcome> failures) {
+public record ExtractionMetrics(int cases, Rate amount, Rate category, Rate otherFallback, Rate items,
+                                Rate itemCategory, Map<String, TagMetrics> byTag, List<ExtractionOutcome> failures) {
 
     public static ExtractionMetrics score(List<ExtractionOutcome> outcomes) {
         List<ExtractionOutcome> withCategory = outcomes.stream().filter(o -> o.expected().category() != null).toList();
@@ -43,6 +47,8 @@ public record ExtractionMetrics(int cases, Rate amount, Rate category, Rate othe
                 Rate.of(outcomes, ExtractionOutcome::amountCorrect),
                 Rate.of(withCategory, ExtractionOutcome::categoryCorrect),
                 Rate.of(expectingNonOther, ExtractionOutcome::fellBackToOther),
+                Rate.sum(outcomes, ExtractionOutcome::itemAmount),
+                Rate.sum(outcomes, ExtractionOutcome::itemCategory),
                 byTag,
                 outcomes.stream().filter(ExtractionOutcome::failed).toList());
     }
@@ -52,6 +58,18 @@ public record ExtractionMetrics(int cases, Rate amount, Rate category, Rate othe
 
         static Rate of(List<ExtractionOutcome> outcomes, Predicate<ExtractionOutcome> hit) {
             return new Rate((int) outcomes.stream().filter(hit).count(), outcomes.size());
+        }
+
+        /** Adds up a rate that each outcome measures on its own, such as its purchases. */
+        static Rate sum(List<ExtractionOutcome> outcomes, Function<ExtractionOutcome, Rate> rateOf) {
+            int hits = 0;
+            int total = 0;
+            for (ExtractionOutcome outcome : outcomes) {
+                Rate rate = rateOf.apply(outcome);
+                hits += rate.hits();
+                total += rate.total();
+            }
+            return new Rate(hits, total);
         }
 
         /** Percentage with one decimal, or null when there is nothing to measure. */

@@ -232,7 +232,7 @@ class SpringAiExpenseExtractorTest {
         assertThat(sent).contains("USER", "Categories: Alimentación, Transporte, Otros", "Message: $15.000 carnicería");
         // the field descriptions travel with the schema
         assertThat(sent).contains("Total amount as a plain number", "only when there are two or more");
-        assertThat(sent).contains("A stated total is one expense", "One entry per separate purchase");
+        assertThat(sent).contains("A stated total with its detail", "One entry per separate purchase");
     }
 
     @Test
@@ -310,5 +310,21 @@ class SpringAiExpenseExtractorTest {
         ExpenseDraft expense = found("gasté 50000 en el super: leche 2000, queso 5000");
 
         assertThat(expense.amount()).isEqualByComparingTo("50000");
+    }
+
+    @Test
+    void aStatedTotalWinsOverTheDetailTheModelAlsoListedAsItems() {
+        modelAnswers("""
+                {"amount": 50000, "amountCandidates": [], "description": "carrefour", "category": "Alimentación",
+                 "items": [
+                  {"amount": 2000, "description": "leche", "category": "Alimentación"},
+                  {"amount": 5000, "description": "queso", "category": "Alimentación"},
+                  {"amount": 30000, "description": "carne", "category": "Alimentación"}]}""");
+
+        ExpenseDraft expense = found("gasté 50000 en carrefour: leche 2000, queso 5000, carne 30000");
+
+        assertThat(expense.amount()).isEqualByComparingTo("50000");
+        assertThat(expense.description()).isEqualTo("carrefour");
+        assertThat(expense.categoryName()).isEqualTo("Alimentación");
     }
 }

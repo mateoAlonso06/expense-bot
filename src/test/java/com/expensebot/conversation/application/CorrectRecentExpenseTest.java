@@ -65,9 +65,14 @@ class CorrectRecentExpenseTest {
                 candidatePicker, Clock.fixed(NOW, ZoneOffset.UTC), WINDOW, PENDING_TTL);
     }
 
+    /** An expense from a message of its own. */
     private static RegisteredExpense stored(String amount, String description, String categoryName) {
+        return stored(amount, description, categoryName, UUID.randomUUID());
+    }
+
+    private static RegisteredExpense stored(String amount, String description, String categoryName, UUID messageRef) {
         return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", description, categoryName,
-                TODAY, UUID.randomUUID());
+                TODAY, messageRef);
     }
 
     private static Extraction.Correction correction(String amount, String description, String category,
@@ -198,6 +203,63 @@ class CorrectRecentExpenseTest {
         editingAnswers(stored("15500", "carnicería", "Alimentación"));
 
         reply(correction("15500", null, null, "la"));
+
+        assertThat(editCommand().expenseId()).isEqualTo(newest.id());
+    }
+
+    @Test
+    void withoutAReferenceAsksWhichExpenseOfTheLastMessageWhenItStoredSeveral() {
+        UUID messageRef = UUID.randomUUID();
+        var coffee = stored("1500", "café", "Alimentación", messageRef);
+        var fuel = stored("5000", "nafta", "Transporte", messageRef);
+        // the expense of an earlier message is not an option
+        recentAre(coffee, fuel, stored("3000", "uber", "Transporte"));
+
+        String reply = reply(correction("6000", null, null, null));
+
+        verifyNoInteractions(editExpense);
+        assertThat(reply).isEqualTo("""
+                🔎 Ese mensaje registró 2 gastos:
+                1. nafta · $5.000
+                2. café · $1.500
+                ¿Cuál querés corregir? Respondé con el número o describilo.""");
+        PendingCorrection pending = pendingCorrections.find(USER_ID, Channel.TELEGRAM).orElseThrow();
+        assertThat(pending.getCandidateIds()).containsExactly(fuel.id(), coffee.id());
+        assertThat(pending.getAmount()).isEqualByComparingTo("6000");
+    }
+
+    @Test
+    void withoutAReferenceCorrectsTheLastExpenseWhenOnlyAnEarlierMessageStoredSeveral() {
+        UUID messageRef = UUID.randomUUID();
+        var newest = stored("3000", "uber", "Transporte");
+        recentAre(newest, stored("1500", "café", "Alimentación", messageRef),
+                stored("5000", "nafta", "Transporte", messageRef));
+        editingAnswers(stored("3500", "uber", "Transporte"));
+
+        reply(correction("3500", null, null, null));
+
+        assertThat(editCommand().expenseId()).isEqualTo(newest.id());
+    }
+
+    @Test
+    void aReferencePicksOneExpenseOfAMessageThatStoredSeveral() {
+        UUID messageRef = UUID.randomUUID();
+        var fuel = stored("5000", "nafta", "Transporte", messageRef);
+        recentAre(stored("1500", "café", "Alimentación", messageRef), fuel);
+        editingAnswers(stored("6000", "nafta", "Transporte"));
+
+        reply(correction("6000", null, null, "la nafta"));
+
+        assertThat(editCommand().expenseId()).isEqualTo(fuel.id());
+    }
+
+    @Test
+    void expensesStoredBeforeTheMessageRefExistedAreNotTakenAsOneMessage() {
+        var newest = stored("1500", "café", "Alimentación", null);
+        recentAre(newest, stored("5000", "nafta", "Transporte", null));
+        editingAnswers(stored("2000", "café", "Alimentación"));
+
+        reply(correction("2000", null, null, null));
 
         assertThat(editCommand().expenseId()).isEqualTo(newest.id());
     }

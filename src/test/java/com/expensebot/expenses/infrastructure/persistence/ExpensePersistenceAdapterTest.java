@@ -76,8 +76,8 @@ class ExpensePersistenceAdapterTest {
                 UUID.randomUUID());
     }
 
-    /** Saves the expense as stored {@code minutesAgo} before {@link #NOW}: every row of a test transaction gets the
-     * same now(), so the time is set by hand. */
+    /** Saves the expense as stored {@code minutesAgo} before {@link #NOW}: the database sets the real time, so
+     * it is replaced by hand. */
     private Expense storedMinutesAgo(Expense expense, int minutesAgo) {
         adapter.save(expense);
         jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
@@ -238,6 +238,19 @@ class ExpensePersistenceAdapterTest {
             assertThat(expense.spentOn()).isEqualTo(DAY);
             assertThat(expense.messageRef()).isEqualTo(newer.getMessageRef());
         });
+    }
+
+    @Test
+    void recentKeepsTheOrderInWhichOneTransactionStoredItsExpenses() {
+        // The test runs in one transaction, like the expenses of one message.
+        List<String> storedOrder = List.of("nafta", "café", "peaje", "diario", "pan");
+        for (String description : storedOrder) {
+            adapter.save(expense(userId, Category.OTHER_ID, "1000", description));
+        }
+
+        var recent = adapter.findRecent(userId, Channel.TELEGRAM, SINCE);
+
+        assertThat(recent).extracting("description").containsExactlyElementsOf(storedOrder.reversed());
     }
 
     @Test

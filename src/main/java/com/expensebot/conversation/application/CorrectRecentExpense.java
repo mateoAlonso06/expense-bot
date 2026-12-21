@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,8 +29,9 @@ import java.util.stream.IntStream;
  * the expenses the user registered recently through the same channel. Only the amount, the description and the
  * category change, through {@link EditExpenseUseCase}.
  * <p>
- * Which expense: without a reference, the most recent one; with a reference, the only recent one whose description
- * contains it. Several matches or none are never guessed. With several, the bot lists them and keeps a
+ * Which expense: without a reference, the one the last message registered; with a reference, the only recent one whose
+ * description contains it. Several (the last message registered more than one, or the reference names more than one)
+ * or none are never guessed. With several, the bot lists them and keeps a
  * {@link PendingCorrection} so the next message can pick one ({@link #resolvePending}); with none, it says so and
  * changes nothing. Every reply is a fixed text.
  */
@@ -44,6 +46,7 @@ class CorrectRecentExpense {
     // The options are listed oldest first, like the chat: "la última" is both the last option and the last expense.
     static final String WHICH_ONE = "¿Cuál querés corregir? Respondé con el número o describilo.";
     static final String SEVERAL_MATCH = "🔎 Encontré varios gastos recientes de «%s»:\n%s\n" + WHICH_ONE;
+    static final String SEVERAL_IN_MESSAGE = "🔎 Ese mensaje registró %d gastos:\n%s\n" + WHICH_ONE;
     static final String UNCLEAR = "🤔 No me quedó claro cuál.\n%s\n" + WHICH_ONE;
     static final String NONE_MATCH = "No encontré un gasto reciente de «%s». Los recientes son: %s.";
     static final String INVALID = "No pude corregir el gasto: el valor nuevo no es válido.";
@@ -93,7 +96,8 @@ class CorrectRecentExpense {
         if (recent.isEmpty()) {
             return NO_RECENT;
         }
-        List<RegisteredExpense> candidates = candidates(recent, correction.reference());
+        String name = searchableName(correction.reference());
+        List<RegisteredExpense> candidates = name == null ? fromTheLastMessage(recent) : named(recent, name);
         if (candidates.size() > 1) {
             return saveAndAsk(userId, channel, correction, categoryId.orElse(null), candidates);
         }
@@ -137,12 +141,19 @@ class CorrectRecentExpense {
         return Optional.of(UNCLEAR.formatted(pending.getOptions()));
     }
 
-    /** Without a reference, the most recent expense; with one, every recent expense whose description contains it. */
-    private static List<RegisteredExpense> candidates(List<RegisteredExpense> recent, String reference) {
-        String name = searchableName(reference);
-        if (name == null) {
-            return List.of(recent.getFirst());
+    /** The most recent expense and the others registered from its same message. */
+    private static List<RegisteredExpense> fromTheLastMessage(List<RegisteredExpense> recent) {
+        RegisteredExpense newest = recent.getFirst();
+        UUID messageRef = newest.messageRef();
+        if (messageRef == null) {
+            // Stored before messages were tracked: nothing says which other expenses came with it.
+            return List.of(newest);
         }
+        return recent.stream().filter(expense -> messageRef.equals(expense.messageRef())).toList();
+    }
+
+    /** Every recent expense whose description contains the name. */
+    private static List<RegisteredExpense> named(List<RegisteredExpense> recent, String name) {
         return recent.stream().filter(expense -> describes(expense, name)).toList();
     }
 
@@ -168,9 +179,14 @@ class CorrectRecentExpense {
                               List<RegisteredExpense> candidates) {
         List<RegisteredExpense> oldestFirst = candidates.reversed();
         String options = numbered(oldestFirst);
-        pendingCorrections.save(PendingCorrection.create(userId, channel, correction.amount(),
-                correction.description(), categoryId, oldestFirst.stream().map(RegisteredExpense::id).toList(),
-                options, clock.instant().plus(pendingTtl)));
+        List<UUID> candidateIds = oldestFirst.stream().map(RegisteredExpense::id).toList();
+        Instant expiresAt = clock.instant().plus(pendingTtl);
+        PendingCorrection pending = PendingCorrection.create(userId, channel, correction.amount(),
+                correction.description(), categoryId, candidateIds, options, expiresAt);
+        pendingCorrections.save(pending);
+        if (searchableName(correction.reference()) == null) {
+            return SEVERAL_IN_MESSAGE.formatted(oldestFirst.size(), options);
+        }
         return SEVERAL_MATCH.formatted(correction.reference(), options);
     }
 

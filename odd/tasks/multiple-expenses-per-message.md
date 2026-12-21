@@ -46,7 +46,7 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - [x] P3 — `Extraction` multi-item variant handled in `RegisterExpenseFromText`: register all, summary reply, items without an amount (one → clarification, several → listed as not stored); a cap on items per message (e.g. 20). Tests with a mocked extractor; single-expense tests unchanged.
 - [x] P4a — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`.
 - [x] P4b — Eval cases (total with detail, separate amounts, heading, missing amount) scored per item; the user runs the eval. Split from P4 because the eval has its own case/outcome/metrics/report classes.
-- [ ] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
+- [x] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
 - [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
 
 ## Acceptance criteria (from #46, adjusted by the design)
@@ -72,6 +72,8 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
 - P4b eval runs: ordered steps broke "gasté 3000" and the stated total (56/60); a stated total now wins over items in Java; a "single amount" step fixed "gasté 3000" but lost the item without an amount (57/60, items 8/10), so the single amount became the fallback rule.
 - 2026-12-21: OpenAI retires `gpt-4o-mini` on 2027-01-14. Switched to `gpt-6-luna`, reasoning `none` (#45): extraction 60/60 amounts, 48/49 categories, items 10/10; candidate picker 20/20 (18/20 before). Full suite 502 run, 0 failures, 1 skipped.
+- P4b committed (`78f1012`), model switch committed (`0e0cd9e`).
+- P5 reviewed and committed: `CorrectRecentExpense` asks which expense when the last message stored several. `created_at` is now `clock_timestamp()` on insert: `now()` is the transaction start, so the expenses of one message tied and were listed in random order. 6 new tests (4 unit, 1 persistence, 1 Telegram flow), 3 of them seen failing first. Full suite 508 run, 0 failures, 1 skipped.
 
 ## Next step
-P5: a correction without a reference after a multi-item message asks which expense.
+P6 (docs), then the pull request when the user asks for it.

@@ -34,7 +34,7 @@ class ListRecentExpensesServiceTest {
     @Test
     void returnsTheRecentExpensesOfTheUserOnThatChannel() {
         var expense = new RegisteredExpense(UUID.randomUUID(), new BigDecimal("15000"), "ARS", "carnicería",
-                "Alimentación", LocalDate.of(2026, 11, 25));
+                "Alimentación", LocalDate.of(2026, 11, 25), UUID.randomUUID());
         when(expenseRepository.findRecent(userId, Channel.TELEGRAM, SINCE)).thenReturn(List.of(expense));
 
         assertThat(service.execute(userId, Channel.TELEGRAM, SINCE)).containsExactly(expense);

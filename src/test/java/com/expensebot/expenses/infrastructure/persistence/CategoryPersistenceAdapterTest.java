@@ -13,6 +13,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -58,7 +59,17 @@ class CategoryPersistenceAdapterTest {
     }
 
     @Test
+    void findsSeveralCategoriesByIdAndLeavesOutTheUnknownOnes() {
+        UUID food = adapter.findAll().stream().filter(category -> category.getName().equals("Alimentación"))
+                .findFirst().orElseThrow().getId();
+
+        List<Category> found = adapter.findAllById(List.of(Category.OTHER_ID, food, UUID.randomUUID()));
+
+        assertThat(found).extracting(Category::getId).containsExactlyInAnyOrder(Category.OTHER_ID, food);
+    }
+
+    @Test
     void findsNothingForAnUnknownId() {
-        assertThat(adapter.findById(java.util.UUID.randomUUID())).isEmpty();
+        assertThat(adapter.findById(UUID.randomUUID())).isEmpty();
     }
 }

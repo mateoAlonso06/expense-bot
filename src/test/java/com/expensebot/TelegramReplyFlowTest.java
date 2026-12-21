@@ -247,6 +247,40 @@ class TelegramReplyFlowTest {
         verify(expenseExtractor, never()).extract(eq("la de shell"), anyList());
     }
 
+    @Test
+    void aCorrectionAfterAMessageWithSeveralExpensesIsAppliedToTheOneTheUserPicks() throws Exception {
+        long telegramUser = TELEGRAM_USER_IDS.incrementAndGet();
+        UUID userId = linkedUser(telegramUser);
+        String message = "nafta 5000, café 1500, peaje 800";
+        List<ExpenseDraft> purchases = List.of(
+                new ExpenseDraft(new BigDecimal("5000"), "nafta", "transporte"),
+                new ExpenseDraft(new BigDecimal("1500"), "café", "alimentacion"),
+                new ExpenseDraft(new BigDecimal("800"), "peaje", "transporte"));
+        when(expenseExtractor.extract(eq(message), anyList()))
+                .thenReturn(new Extraction.SeveralPurchases(purchases, List.of()));
+        when(expenseExtractor.extract(eq("no, eran 6000"), anyList()))
+                .thenReturn(new Extraction.Correction(new BigDecimal("6000"), null, null, null));
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, message);
+        assertThat(nextReplyText()).startsWith("✅ Registré 3 gastos:");
+
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "no, eran 6000");
+
+        // same order as the message and its summary
+        String options = "1. nafta · $5.000\n2. café · $1.500\n3. peaje · $800";
+        assertThat(nextReplyText()).isEqualTo("🔎 Ese mensaje registró 3 gastos:\n" + options
+                + "\n¿Cuál querés corregir? Respondé con el número o describilo.");
+
+        when(candidatePicker.pick("la primera", options)).thenReturn(new Pick.Chosen(1));
+        postUpdate(UPDATE_IDS.incrementAndGet(), telegramUser, "la primera");
+
+        assertThat(nextReplyText()).startsWith("✏️ Corregí nafta\n💰 $6.000,00 · 🏷️ Transporte · 📅 ");
+        assertThat(jdbc.queryForList("SELECT amount FROM expense WHERE user_id = ? ORDER BY amount",
+                BigDecimal.class, userId))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("800"), new BigDecimal("1500"), new BigDecimal("6000"));
+        assertThat(pendingCorrections(userId)).isZero();
+    }
+
     private int pendingCorrections(UUID userId) {
         return jdbc.queryForObject("SELECT count(*) FROM pending_correction WHERE user_id = ?", Integer.class,
                 userId);

@@ -27,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -82,10 +83,36 @@ class RegisterExpenseFromTextTest {
     /** The stored expense echoes the description it was given, as the real use case does. */
     private void storingAnswers(String amount, String categoryName) {
         when(registerExpense.execute(any())).thenAnswer(invocation -> {
-            RegisterExpenseCommand command = invocation.getArgument(0);
-            return new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS", command.description(),
-                    categoryName, LocalDate.of(2026, 11, 19));
+            List<RegisterExpenseCommand> commands = invocation.getArgument(0);
+            RegisterExpenseCommand command = commands.getFirst();
+            return List.of(new RegisteredExpense(UUID.randomUUID(), new BigDecimal(amount), "ARS",
+                    command.description(), categoryName, LocalDate.of(2026, 11, 19), command.messageRef()));
         });
+    }
+
+    /** Each command comes back stored, in order, as the real use case does. */
+    private void storingEach() {
+        when(registerExpense.execute(any())).thenAnswer(invocation -> {
+            List<RegisterExpenseCommand> commands = invocation.getArgument(0);
+            return commands.stream().map(command -> new RegisteredExpense(UUID.randomUUID(), command.amount(), "ARS",
+                    command.description(), FOOD_ID.equals(command.categoryId()) ? "Alimentación" : "Otros",
+                    LocalDate.of(2026, 11, 19), command.messageRef())).toList();
+        });
+    }
+
+    /** The commands of the only call. */
+    private List<RegisterExpenseCommand> registeredCommands() {
+        ArgumentCaptor<List<RegisterExpenseCommand>> commands = ArgumentCaptor.captor();
+        verify(registerExpense).execute(commands.capture());
+        return commands.getValue();
+    }
+
+    private static ExpenseDraft draft(String amount, String description, String categoryName) {
+        return new ExpenseDraft(new BigDecimal(amount), description, categoryName);
+    }
+
+    private static Extraction.MissingAmount withoutAmount(String description) {
+        return new Extraction.MissingAmount(description, null);
     }
 
     private void waitingFor(PendingClarification question) {
@@ -101,10 +128,11 @@ class RegisterExpenseFromTextTest {
         return new Extraction.Found(new ExpenseDraft(new BigDecimal(amount), null, null));
     }
 
+    /** The only command of the only call: a single-expense message stores a list of one. */
     private RegisterExpenseCommand registeredCommand() {
-        var command = ArgumentCaptor.forClass(RegisterExpenseCommand.class);
-        verify(registerExpense).execute(command.capture());
-        return command.getValue();
+        ArgumentCaptor<List<RegisterExpenseCommand>> commands = ArgumentCaptor.captor();
+        verify(registerExpense).execute(commands.capture());
+        return commands.getValue().getFirst();
     }
 
     private PendingClarification savedQuestion() {
@@ -118,8 +146,9 @@ class RegisterExpenseFromTextTest {
         when(listCategories.execute()).thenReturn(CATALOG);
         when(expenseExtractor.extract("$15.000 carnicería", List.of("Alimentación", "Otros")))
                 .thenReturn(new Extraction.Found(new ExpenseDraft(new BigDecimal("15000"), "carnicería", "alimentacion")));
-        when(registerExpense.execute(any())).thenReturn(new RegisteredExpense(UUID.randomUUID(),
-                new BigDecimal("15000.00"), "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 14)));
+        when(registerExpense.execute(any())).thenReturn(List.of(new RegisteredExpense(UUID.randomUUID(),
+                new BigDecimal("15000.00"), "ARS", "carnicería", "Alimentación", LocalDate.of(2026, 11, 14),
+                UUID.randomUUID())));
 
         String reply = registerExpenseFromText.replyTo(USER_ID, telegram("$15.000 carnicería"));
 
@@ -131,6 +160,7 @@ class RegisterExpenseFromTextTest {
         assertThat(command.spentOn()).isNull();
         assertThat(command.sourceChannel()).isEqualTo(Channel.TELEGRAM);
         assertThat(command.originalMessage()).isEqualTo("$15.000 carnicería");
+        assertThat(command.messageRef()).isNotNull();
         assertThat(reply).isEqualTo("✅ Registré carnicería\n💰 $15.000,00 · 🏷️ Alimentación · 📅 14/11/2026");
     }
 
@@ -410,5 +440,125 @@ class RegisterExpenseFromTextTest {
         registerExpenseFromText.replyTo(USER_ID, telegram("el segundo"));
 
         verify(correctRecentExpense, never()).resolvePending(any(), any(), any());
+    }
+
+    @Test
+    void storesEachSeparatePurchaseInOneCallAndRepliesWithOneSummary() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("5000", "nafta", null),
+                draft("1500", "café", "alimentacion"), draft("800", "diario", null)), List.of()));
+        storingEach();
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("nafta 5000, café 1500, diario 800"));
+
+        List<RegisterExpenseCommand> commands = registeredCommands();
+        assertThat(commands).extracting(RegisterExpenseCommand::description)
+                .containsExactly("nafta", "café", "diario");
+        assertThat(commands).extracting(RegisterExpenseCommand::categoryId).containsExactly(null, FOOD_ID, null);
+        assertThat(commands).extracting(RegisterExpenseCommand::originalMessage)
+                .containsOnly("nafta 5000, café 1500, diario 800");
+        // the same ref for the whole message, so a correction can tell they came together
+        assertThat(commands).extracting(RegisterExpenseCommand::messageRef).doesNotContainNull()
+                .containsOnly(commands.getFirst().messageRef());
+        assertThat(reply).isEqualTo("""
+                ✅ Registré 3 gastos:
+                • nafta · $5.000 · Otros
+                • café · $1.500 · Alimentación
+                • diario · $800 · Otros
+                Total $7.300""");
+        verify(pendingClarifications, never()).save(any());
+        verify(pendingClarifications, never()).delete(any(), any());
+    }
+
+    @Test
+    void storesThePurchasesWithAnAmountAndAsksForTheOnlyOneWithout() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("5000", "nafta", null),
+                draft("1500", "café", null)), List.of(new Extraction.MissingAmount("fideos", "alimentacion"))));
+        storingEach();
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("nafta 5000, café 1500 y fideos"));
+
+        assertThat(registeredCommands()).hasSize(2);
+        assertThat(reply).endsWith("Total $6.500\n\n¿Cuánto gastaste en fideos?");
+        PendingClarification question = savedQuestion();
+        assertThat(question.getDescription()).isEqualTo("fideos");
+        assertThat(question.getCategoryName()).isEqualTo("alimentacion");
+        assertThat(question.getOriginalMessage()).isEqualTo("nafta 5000, café 1500 y fideos");
+        assertThat(question.getExpiresAt()).isEqualTo(NOW.plus(TTL));
+    }
+
+    @Test
+    void oneStoredPurchaseReadsLikeASingleExpense() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("5000", "nafta", null)),
+                List.of(withoutAmount("fideos"))));
+        storingEach();
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("nafta 5000 y fideos"));
+
+        assertThat(reply).isEqualTo(
+                "✅ Registré nafta\n💰 $5.000,00 · 🏷️ Otros · 📅 19/11/2026\n\n¿Cuánto gastaste en fideos?");
+    }
+
+    @Test
+    void saysWhichPurchasesWereNotStoredInsteadOfAskingForEach() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("1500", "café", null)),
+                List.of(withoutAmount("fideos"), withoutAmount("paleta"), withoutAmount("queso"))));
+        storingEach();
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("café 1500, fideos, paleta y queso"));
+
+        assertThat(reply).endsWith("\n\nNo registré fideos, paleta ni queso porque no tenían monto. "
+                + "Mandámelos con el monto.");
+        verify(pendingClarifications, never()).save(any());
+    }
+
+    @Test
+    void storesNothingWhenNoPurchaseHasAnAmount() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(),
+                List.of(withoutAmount("fideos"), withoutAmount("paleta"))));
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("fideos y paleta"));
+
+        assertThat(reply).isEqualTo("No registré fideos ni paleta porque no tenían monto. Mandámelos con el monto.");
+        verifyNoInteractions(registerExpense);
+        verify(pendingClarifications, never()).save(any());
+    }
+
+    @Test
+    void refusesAMessageWithMorePurchasesThanTheLimit() {
+        List<ExpenseDraft> items = IntStream.rangeClosed(1, RegisterExpenseFromText.MAX_PURCHASES)
+                .mapToObj(i -> draft("100", "item " + i, null)).toList();
+        extractorReads(new Extraction.SeveralPurchases(items, List.of(withoutAmount("uno más"))));
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("una lista larga"));
+
+        assertThat(reply).isEqualTo("Puedo registrar hasta 20 gastos por mensaje. Mandámelos en partes.");
+        verifyNoInteractions(registerExpense);
+    }
+
+    @Test
+    void asksToRephraseAndAsksNothingWhenTheRulesRejectOnePurchase() {
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("5000", "nafta", null), draft("0", "café", null)),
+                List.of(withoutAmount("fideos"))));
+        when(registerExpense.execute(any())).thenThrow(new IllegalArgumentException("Amount must be positive"));
+
+        String reply = registerExpenseFromText.replyTo(USER_ID, telegram("nafta 5000, café 0 y fideos"));
+
+        assertThat(reply).isEqualTo(RegisterExpenseFromText.REPHRASE);
+        verify(pendingClarifications, never()).save(any());
+    }
+
+    @Test
+    void severalPurchasesWhileAQuestionWaitsAreNewExpensesAndDropTheQuestion() {
+        waitingFor(lunchWithoutAmount(NOW.plusSeconds(60)));
+        extractorReads(new Extraction.SeveralPurchases(List.of(draft("5000", "nafta", null),
+                draft("1500", "café", null)), List.of()));
+        storingEach();
+
+        registerExpenseFromText.replyTo(USER_ID, telegram("nafta 5000 y café 1500"));
+
+        assertThat(registeredCommands()).extracting(RegisterExpenseCommand::originalMessage)
+                .containsOnly("nafta 5000 y café 1500");
+        verify(pendingClarifications).delete(USER_ID, Channel.TELEGRAM);
+        verify(pendingClarifications, never()).save(any());
     }
 }

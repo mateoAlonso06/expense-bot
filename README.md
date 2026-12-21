@@ -10,16 +10,17 @@ Built with **Java 21, Spring Boot and Spring AI**, on PostgreSQL and Keycloak. T
 
 - **Register an expense from a chat message.** Slang and rough amounts are fine ("6 lucas", "al rededor de 20000"). The category is inferred; when in doubt it falls back to *Other* instead of asking.
 - **Ask when the amount is missing or ambiguous.** "compré una torta" gets "¿Cuánto gastaste en una torta?", and the next message completes it.
-- **Correct a recent expense from the chat.** "en realidad eran 4500" fixes the last one; "la nafta eran 3500" fixes the one that matches.
+- **Register several expenses at once.** "nafta 5000, café 1500, diario 800" stores three expenses, all or none, and answers with one summary. A message that states a total ("gasté 50000 en el súper: leche 2000, queso 5000") is one expense for the total.
+- **Correct a recent expense from the chat.** "en realidad eran 4500" fixes the last one; "la nafta eran 3500" fixes the one that matches. When the last message stored several expenses, or several match, the bot lists them and asks which one.
 - **Web panel.** Sign in with email or Google (Keycloak), see expenses by day with a monthly summary, edit amount, description or category, and link Telegram in one tap.
 
 **Next:** deploy (#50), voice notes (#17), receipt photos (#16), asking the bot about your spending (#40), monthly limits per category (#20), WhatsApp (#27).
 
 ## Design decisions
 
-**The model reads, the domain decides.** The LLM never writes to the database. Spring AI's structured output (`.entity(...)`) maps each answer to a typed record, and the result is a sealed type ([`Extraction`](src/main/java/com/expensebot/conversation/application/Extraction.java)): a clear amount, a missing one, an ambiguous one, a correction, or nothing readable. Only the first becomes an expense; for the others the bot asks or explains. Each message takes two calls: a small intent classifier (new expense or correction), then a reading with a prompt focused on that intent.
+**The model reads, the domain decides.** The LLM never writes to the database. Spring AI's structured output (`.entity(...)`) maps each answer to a typed record, and the result is a sealed type ([`Extraction`](src/main/java/com/expensebot/conversation/application/Extraction.java)): a clear amount, a missing one, an ambiguous one, several purchases, a correction, or nothing readable. Only clear amounts become expenses; for the rest the bot asks or explains. Each message takes two calls: a small intent classifier (new expense or correction), then a reading with a prompt focused on that intent.
 
-**The LLM is measured, not trusted.** The extractor sits behind a port ([`ExpenseExtractor`](src/main/java/com/expensebot/conversation/application/ExpenseExtractor.java)), so it can be run alone against a labeled dataset of 54 messages. The latest recorded run (gpt-4o-mini) gets 100% of the amounts and 85.1% of the categories right. A prompt or model change is compared with these numbers before it ships ([history](eval/extraction/HISTORY.md)). At runtime, every LLM call is measured in latency and tokens per use case ([observability](docs/observability.md)).
+**The LLM is measured, not trusted.** The extractor sits behind a port ([`ExpenseExtractor`](src/main/java/com/expensebot/conversation/application/ExpenseExtractor.java)), so it can be run alone against a labeled dataset of 60 messages. The latest recorded run (gpt-6-luna) gets 100% of the amounts and 98.0% of the categories right. A prompt or model change is compared with these numbers before it ships ([history](eval/extraction/HISTORY.md)). At runtime, every LLM call is measured in latency and tokens per use case ([observability](docs/observability.md)).
 
 **A message is processed once.** Telegram retries a webhook delivery that does not get a 2xx answer. Each incoming update is recorded with `INSERT ... ON CONFLICT DO NOTHING` on `(channel, event_id)`, so a retry, even a concurrent one, never creates a second expense ([`ProcessedMessagePersistenceAdapter`](src/main/java/com/expensebot/channels/infrastructure/persistence/ProcessedMessagePersistenceAdapter.java)).
 
@@ -86,6 +87,8 @@ Secrets are never committed. `.env` is ignored by git.
 | `DB_USERNAME` | app, compose | `mateo-local` | Database user |
 | `DB_PASSWORD` | app, compose | `secret` | Database password |
 | `OPENAI_API_KEY` | app | none (required) | OpenAI API key for Spring AI |
+| `OPENAI_MODEL` | app | `gpt-6-luna` | OpenAI model used by every LLM call |
+| `OPENAI_REASONING_EFFORT` | app | `none` | How much the model thinks before it answers. Any other value (e.g. `low`) also requires removing `temperature` from `application.yaml` |
 | `OTLP_ENDPOINT` | app | `http://localhost:4318/v1/traces` | OpenTelemetry traces endpoint |
 | `TELEGRAM_MODE` | app | `webhook` | `polling` (dev) or `webhook` (prod), see [Telegram](#telegram) |
 | `TELEGRAM_BOT_TOKEN` | app | none | Bot token from BotFather. Required in both modes (polling reads updates with it, webhook registration calls the Bot API with it) |
@@ -187,7 +190,7 @@ Every LLM call is measured in latency (`gen_ai_client_operation_seconds`) and to
 
 The LLM extractor is measured against a labeled dataset, so a prompt or model change can be compared with the numbers before it. Run it before and after any change to `SpringAiExpenseExtractor`.
 
-- `eval/extraction/dataset.jsonl`: the labeled messages (expected amount, description and category, plus tags such as `slang` or `brand`). One JSON object per line.
+- `eval/extraction/dataset.jsonl`: the labeled messages (expected amount, description and category, or a list of items for several purchases, plus tags such as `slang` or `brand`). One JSON object per line.
 - `eval/extraction/HISTORY.md`: one row per recorded run. Compare rows only when the dataset version is the same.
 - `eval/extraction/runs/<date>_<time>_<model>_<extractor>/`: `report.md` (summary, per tag, failed cases) and `report.json` of each recorded run.
 
@@ -206,7 +209,13 @@ RUN_LLM_TESTS=true EVAL_RECORD=true EVAL_NOTE="Shorter category rules" ./mvnw te
 
 With temperature 0 the model is almost, not fully, deterministic: two identical runs can differ by a case or two.
 
-The picker that reads the answer to "which expense?" (when a correction names several) has a smaller eval: 20 replies (number, position, name, amount, unclear, something else), one call each, printed as a table with no history:
+To measure another model, set it for that run only:
+
+```bash
+OPENAI_MODEL=<model> RUN_LLM_TESTS=true ./mvnw test -Dtest=ExtractionEval
+```
+
+The picker that reads the answer to "which expense?" (when a correction names several, or follows a message that stored several) has a smaller eval: 20 replies (number, position, name, amount, unclear, something else), one call each, printed as a table with no history:
 
 ```bash
 RUN_LLM_TESTS=true ./mvnw test -Dtest=CandidatePickerEval

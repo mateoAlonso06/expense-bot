@@ -43,7 +43,8 @@ class EditExpenseServiceTest {
 
     private final UUID userId = UUID.randomUUID();
     private final Expense expense = Expense.restore(UUID.randomUUID(), userId, Category.OTHER_ID,
-            new Money(new BigDecimal("15000"), ARS), "carnicería", DAY, Channel.TELEGRAM, "$15.000 carnicería");
+            new Money(new BigDecimal("15000"), ARS), "carnicería", DAY, Channel.TELEGRAM, "$15.000 carnicería",
+            UUID.randomUUID());
 
     private void theExpenseIsStored() {
         when(expenseRepository.findByIdAndUserId(expense.getId(), userId)).thenReturn(Optional.of(expense));

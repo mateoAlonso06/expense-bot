@@ -72,11 +72,12 @@ class ExpensePersistenceAdapterTest {
 
     private Expense expense(UUID owner, UUID categoryId, String amount, String description, Channel channel) {
         var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
-        return Expense.create(owner, categoryId, money, description, DAY, channel, "$15.000 carnicería");
+        return Expense.create(owner, categoryId, money, description, DAY, channel, "$15.000 carnicería",
+                UUID.randomUUID());
     }
 
-    /** Saves the expense as stored {@code minutesAgo} before {@link #NOW}: every row of a test transaction gets the
-     * same now(), so the time is set by hand. */
+    /** Saves the expense as stored {@code minutesAgo} before {@link #NOW}: the database sets the real time, so
+     * it is replaced by hand. */
     private Expense storedMinutesAgo(Expense expense, int minutesAgo) {
         adapter.save(expense);
         jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
@@ -86,13 +87,15 @@ class ExpensePersistenceAdapterTest {
 
     private void spent(UUID owner, UUID categoryId, String amount, LocalDate spentOn) {
         var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
-        adapter.save(Expense.create(owner, categoryId, money, "kiosco", spentOn, Channel.TELEGRAM, "kiosco"));
+        adapter.save(Expense.create(owner, categoryId, money, "kiosco", spentOn, Channel.TELEGRAM, "kiosco",
+                UUID.randomUUID()));
     }
 
     /** Stored on {@code spentOn} at an exact {@code createdAt}, the two columns that order the history. */
     private UUID listed(UUID owner, String description, String amount, LocalDate spentOn, Instant createdAt) {
         var money = new Money(new BigDecimal(amount), Currency.getInstance("ARS"));
-        var expense = Expense.create(owner, food(), money, description, spentOn, Channel.TELEGRAM, "mensaje original");
+        var expense = Expense.create(owner, food(), money, description, spentOn, Channel.TELEGRAM, "mensaje original",
+                UUID.randomUUID());
         adapter.save(expense);
         jdbc.update("UPDATE expense SET created_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC), expense.getId());
@@ -132,6 +135,7 @@ class ExpensePersistenceAdapterTest {
         assertThat(((Date) row.get("spent_on")).toLocalDate()).isEqualTo(DAY);
         assertThat(row.get("source_channel")).isEqualTo("TELEGRAM");
         assertThat(row.get("original_message")).isEqualTo("$15.000 carnicería");
+        assertThat(row.get("message_ref")).isEqualTo(expense.getMessageRef());
         assertThat(row.get("created_at")).isNotNull();
     }
 
@@ -173,6 +177,7 @@ class ExpensePersistenceAdapterTest {
             assertThat(expense.getSpentOn()).isEqualTo(DAY);
             assertThat(expense.getSourceChannel()).isEqualTo(Channel.TELEGRAM);
             assertThat(expense.getOriginalMessage()).isEqualTo("$15.000 carnicería");
+            assertThat(expense.getMessageRef()).isEqualTo(stored.getMessageRef());
         });
     }
 
@@ -205,6 +210,7 @@ class ExpensePersistenceAdapterTest {
         assertThat(row.get("category_id")).isEqualTo(food);
         assertThat(((Date) row.get("spent_on")).toLocalDate()).isEqualTo(DAY);
         assertThat(row.get("original_message")).isEqualTo("$15.000 carnicería");
+        assertThat(row.get("message_ref")).isEqualTo(stored.getMessageRef());
         assertThat((Boolean) jdbc.queryForObject(
                 "SELECT updated_at = now() FROM expense WHERE id = ?", Boolean.class, stored.getId())).isTrue();
     }
@@ -230,7 +236,32 @@ class ExpensePersistenceAdapterTest {
             assertThat(expense.description()).isEqualTo("carnicería");
             assertThat(expense.categoryName()).isEqualTo("Alimentación");
             assertThat(expense.spentOn()).isEqualTo(DAY);
+            assertThat(expense.messageRef()).isEqualTo(newer.getMessageRef());
         });
+    }
+
+    @Test
+    void recentKeepsTheOrderInWhichOneTransactionStoredItsExpenses() {
+        // The test runs in one transaction, like the expenses of one message.
+        List<String> storedOrder = List.of("nafta", "café", "peaje", "diario", "pan");
+        for (String description : storedOrder) {
+            adapter.save(expense(userId, Category.OTHER_ID, "1000", description));
+        }
+
+        var recent = adapter.findRecent(userId, Channel.TELEGRAM, SINCE);
+
+        assertThat(recent).extracting("description").containsExactlyElementsOf(storedOrder.reversed());
+    }
+
+    @Test
+    void recentReadsNoMessageRefForAnExpenseStoredBeforeTheColumnExisted() {
+        var old = storedMinutesAgo(expense(userId, Category.OTHER_ID, "3000", "uber"), 5);
+        jdbc.update("UPDATE expense SET message_ref = NULL WHERE id = ?", old.getId());
+
+        assertThat(adapter.findRecent(userId, Channel.TELEGRAM, SINCE)).singleElement()
+                .satisfies(expense -> assertThat(expense.messageRef()).isNull());
+        assertThat(adapter.findByIdAndUserId(old.getId(), userId)).hasValueSatisfying(
+                expense -> assertThat(expense.getMessageRef()).isNull());
     }
 
     @Test

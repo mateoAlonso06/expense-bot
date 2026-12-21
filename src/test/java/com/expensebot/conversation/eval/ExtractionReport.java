@@ -1,5 +1,6 @@
 package com.expensebot.conversation.eval;
 
+import com.expensebot.conversation.application.ExpenseDraft;
 import com.expensebot.conversation.application.Extraction;
 import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -11,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -82,9 +84,11 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
                   amount:         %s
                   category:       %s
                   other fallback: %s (lower is better)
+                  items:          %s
+                  item category:  %s
                   latency:        avg %d ms, max %d ms
                 """.formatted(run.id(), metrics.amount(), metrics.category(), metrics.otherFallback(),
-                averageLatency(), maxLatency());
+                metrics.items(), metrics.itemCategory(), averageLatency(), maxLatency());
     }
 
     public String markdown() {
@@ -105,6 +109,8 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
         md.append("| Amount | ").append(metrics.amount()).append(" |\n");
         md.append("| Category | ").append(metrics.category()).append(" |\n");
         md.append("| Other fallback (lower is better) | ").append(metrics.otherFallback()).append(" |\n");
+        md.append("| Items | ").append(metrics.items()).append(" |\n");
+        md.append("| Item category | ").append(metrics.itemCategory()).append(" |\n");
         md.append("| Latency | avg ").append(averageLatency()).append(" ms, max ").append(maxLatency())
                 .append(" ms |\n\n");
         md.append("- **Amount**: over every case, the answer leads to what the bot should do: the right amount, ")
@@ -113,6 +119,10 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
         md.append("- **Category**: the category the user ends up with (the model's answer resolved like the app ")
                 .append("does; unknown names become `Otros`), over the cases that expect one.\n");
         md.append("- **Other fallback**: cases that got `Otros` although they expect another category.\n");
+        md.append("- **Items**: in messages with several purchases, each purchase read with its amount in the ")
+                .append("order of the message, or reported as missing one. The case's Amount is right only when ")
+                .append("every purchase is.\n");
+        md.append("- **Item category**: each stored purchase with the category the user should end up with.\n");
         md.append("- With temperature 0 the model is almost, not fully, deterministic: two identical runs can ")
                 .append("differ by a case or two.\n");
 
@@ -129,6 +139,19 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             metrics.failures().forEach(o -> md.append("| ").append(o.expected().id()).append(" | ")
                     .append(cell(o.expected().message())).append(" | ").append(expected(o)).append(" | ")
                     .append(got(o)).append(" |\n"));
+        }
+
+        List<ExtractionOutcome> failedWithAnswers = metrics.failures().stream()
+                .filter(o -> !o.rawAnswers().isEmpty())
+                .toList();
+        if (!failedWithAnswers.isEmpty()) {
+            md.append("\n## Model answers of the failed cases\n\n")
+                    .append("What the model returned, in call order (intent, then reading), before the code read it.\n");
+            for (ExtractionOutcome o : failedWithAnswers) {
+                md.append("\n### ").append(o.expected().id()).append("\n\n```\n");
+                o.rawAnswers().forEach(answer -> md.append(answer).append("\n"));
+                md.append("```\n");
+            }
         }
 
         md.append("\n## All cases\n\n<details>\n<summary>").append(outcomes.size())
@@ -161,6 +184,8 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
         results.put("amount", rate(metrics.amount()));
         results.put("category", rate(metrics.category()));
         results.put("otherFallback", rate(metrics.otherFallback()));
+        results.put("items", rate(metrics.items()));
+        results.put("itemCategory", rate(metrics.itemCategory()));
         results.put("latencyMillis", Map.of("avg", averageLatency(), "max", maxLatency()));
         root.put("results", results);
         Map<String, Object> byTag = new LinkedHashMap<>();
@@ -199,6 +224,7 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
         actual.put("resolvedCategory", o.resolvedCategory());
         actual.put("reference", o.actual() instanceof Extraction.Correction correction ? correction.reference() : null);
         c.put("actual", actual);
+        c.put("rawAnswers", o.rawAnswers());
         c.put("amountCorrect", o.amountCorrect());
         c.put("categoryCorrect", o.expected().category() != null ? o.categoryCorrect() : null);
         c.put("latencyMillis", o.latencyMillis());
@@ -220,6 +246,8 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             case Extraction.MissingAmount(var description, var category) -> category;
             case Extraction.AmbiguousAmount ambiguous -> ambiguous.categoryName();
             case Extraction.Correction correction -> correction.categoryName();
+            // one category per item, scored per item by ExtractionOutcome#itemCategory
+            case Extraction.SeveralPurchases several -> null;
             case Extraction.Unreadable() -> null;
         });
     }
@@ -230,6 +258,7 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             case Extraction.MissingAmount(var description, var category) -> description;
             case Extraction.AmbiguousAmount ambiguous -> ambiguous.description();
             case Extraction.Correction correction -> correction.description();
+            case Extraction.SeveralPurchases several -> null;
             case Extraction.Unreadable() -> null;
         });
     }
@@ -243,8 +272,34 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
                     description == null ? "not an expense" : "ask amount";
             case Extraction.Correction correction -> correction.amount() == null
                     ? "correction" : "correction to " + correction.amount().toPlainString();
+            case Extraction.SeveralPurchases several -> purchases(several);
             case Extraction.Unreadable() -> "unreadable answer";
         };
+    }
+
+    /** {@code 5000 nafta · Transporte, 1500 café · Alimentación, no amount: fideos} */
+    private static String purchases(Extraction.SeveralPurchases several) {
+        List<String> parts = new ArrayList<>();
+        for (ExpenseDraft item : several.items()) {
+            String category = item.categoryName() == null ? "no category" : item.categoryName();
+            parts.add(item.amount().toPlainString() + " " + item.description() + " · " + category);
+        }
+        for (Extraction.MissingAmount missing : several.withoutAmount()) {
+            parts.add("no amount: " + missing.description());
+        }
+        return String.join(", ", parts);
+    }
+
+    private static String expectedPurchases(List<ExtractionCase.Item> items) {
+        List<String> parts = new ArrayList<>();
+        for (ExtractionCase.Item item : items) {
+            if (item.amount() == null) {
+                parts.add("no amount: " + item.description());
+            } else {
+                parts.add(item.amount().toPlainString() + " " + item.description() + " · " + item.category());
+            }
+        }
+        return String.join(", ", parts);
     }
 
     private static List<String> plain(List<BigDecimal> amounts) {
@@ -263,6 +318,7 @@ public record ExtractionReport(RunInfo run, ExtractionMetrics metrics, List<Extr
             case ASK_AMOUNT -> "ask amount";
             case NOT_AN_EXPENSE -> "not an expense";
             case CORRECTION -> c.amount() == null ? "correction" : "correction to " + c.amount().toPlainString();
+            case SEVERAL -> expectedPurchases(c.items());
         };
         return c.category() == null ? amount : amount + " · " + c.category();
     }

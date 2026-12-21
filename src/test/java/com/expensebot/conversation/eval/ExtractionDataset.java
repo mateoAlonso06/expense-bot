@@ -99,10 +99,33 @@ public record ExtractionDataset(List<ExtractionCase> cases, String version) {
                     requireOfferedCategory(c, lineNumber);
                 }
             }
+            case SEVERAL -> validateItems(c, lineNumber);
             case NOT_AN_EXPENSE -> {
                 if (c.category() != null) {
                     throw invalid(lineNumber, "a message that is not an expense cannot expect a category");
                 }
+            }
+        }
+    }
+
+    private static void validateItems(ExtractionCase c, int lineNumber) {
+        if (c.items().size() < 2) {
+            throw invalid(lineNumber, "items must have two or more purchases");
+        }
+        if (c.amount() != null || !c.amountCandidates().isEmpty() || c.description() != null
+                || c.category() != null) {
+            throw invalid(lineNumber, "a case with items has no amount, candidates, description or category of its own");
+        }
+        for (ExtractionCase.Item item : c.items()) {
+            if (item.description() == null || item.description().isBlank()) {
+                throw invalid(lineNumber, "every item says what was bought");
+            }
+            if (item.amount() != null && item.amount().signum() <= 0) {
+                throw invalid(lineNumber, "an item amount must be positive");
+            }
+            boolean categoryRequired = item.amount() != null;
+            if ((categoryRequired || item.category() != null) && !c.offeredCategories().contains(item.category())) {
+                throw invalid(lineNumber, "item category must be one of " + c.offeredCategories());
             }
         }
     }

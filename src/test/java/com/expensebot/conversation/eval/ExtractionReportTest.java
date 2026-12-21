@@ -112,4 +112,52 @@ class ExtractionReportTest {
                 + "gpt-4o-mini | 0.0 | `3f9a1b2c` | `aa11bb22` (4) | 75.0% | 66.7% | 33.3% | 200 ms | "
                 + "after prompt change |");
     }
+
+    @Test
+    void theMarkdownShowsEachPurchaseOfAMessageWithSeveral() {
+        ExtractionCase several = new ExtractionCase("viaje", "nafta 5000 y fideos", null, null, null, null, null,
+                List.of("several"), null, null, List.of(
+                        new ExtractionCase.Item(new BigDecimal("5000"), "nafta", "Transporte"),
+                        new ExtractionCase.Item(null, "fideos", null)));
+        Extraction read = new Extraction.SeveralPurchases(
+                List.of(new ExpenseDraft(new BigDecimal("5000"), "nafta", "Alimentación")),
+                List.of(new Extraction.MissingAmount("fideos", null)));
+        List<ExtractionOutcome> outcomes = List.of(new ExtractionOutcome(several, read, "Otros", 100));
+        ExtractionReport report = new ExtractionReport(
+                new ExtractionReport.RunInfo(STARTED_AT, "gpt-4o-mini", 0.0, "3f9a1b2c", "aa11bb22", 1, null),
+                ExtractionMetrics.score(outcomes), outcomes);
+
+        String md = report.markdown();
+
+        assertThat(md).contains("| Items | 2/2 (100.0%) |")
+                .contains("| Item category | 0/1 (0.0%) |")
+                .contains("| viaje | nafta 5000 y fideos | 5000 nafta · Transporte, no amount: fideos | "
+                        + "5000 nafta · Alimentación, no amount: fideos |");
+        assertThat(report.summary()).contains("items:          2/2 (100.0%)");
+    }
+
+    @Test
+    void showsTheModelAnswersOfTheFailedCasesOnly() {
+        ExtractionCase uber = new ExtractionCase("uber", "uber 3000 no, 3500", new BigDecimal("3500"), null, "uber",
+                "Transporte", null, List.of("self-correction"), null, null);
+        ExtractionCase luz = new ExtractionCase("luz", "luz 100", new BigDecimal("100"), null, "luz", "Servicios",
+                null, List.of("plain"), null, null);
+        Extraction asked = new Extraction.AmbiguousAmount(
+                List.of(new BigDecimal("3000"), new BigDecimal("3500")), "uber", "Transporte");
+        Extraction stored = new Extraction.Found(new ExpenseDraft(new BigDecimal("100"), "luz", "Servicios"));
+        List<ExtractionOutcome> outcomes = List.of(
+                new ExtractionOutcome(uber, asked, "Transporte", 100,
+                        List.of("{\"intent\":\"EXPENSE\"}", "{\"amount\":3500,\"amountCandidates\":[3000,3500]}")),
+                new ExtractionOutcome(luz, stored, "Servicios", 100, List.of("{\"amount\":100}")));
+        ExtractionReport report = new ExtractionReport(
+                new ExtractionReport.RunInfo(STARTED_AT, "gpt-4o-mini", 0.0, "3f9a1b2c", "aa11bb22", 2, null),
+                ExtractionMetrics.score(outcomes), outcomes);
+
+        String md = report.markdown();
+
+        assertThat(md).contains("### uber\n\n```\n{\"intent\":\"EXPENSE\"}\n"
+                + "{\"amount\":3500,\"amountCandidates\":[3000,3500]}\n```");
+        assertThat(md).doesNotContain("{\"amount\":100}");
+        assertThat(report.json()).contains("\"rawAnswers\"");
+    }
 }

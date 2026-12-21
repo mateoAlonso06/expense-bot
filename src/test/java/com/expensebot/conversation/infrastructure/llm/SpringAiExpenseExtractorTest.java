@@ -232,6 +232,7 @@ class SpringAiExpenseExtractorTest {
         assertThat(sent).contains("USER", "Categories: Alimentación, Transporte, Otros", "Message: $15.000 carnicería");
         // the field descriptions travel with the schema
         assertThat(sent).contains("Total amount as a plain number", "only when there are two or more");
+        assertThat(sent).contains("A stated total with its detail", "One entry per separate purchase");
     }
 
     @Test
@@ -240,5 +241,90 @@ class SpringAiExpenseExtractorTest {
 
         assertThat(extractor.extract("gasté {500} en {algo}", CATEGORIES)).isInstanceOf(Extraction.Found.class);
         assertThat(sentToTheModel()).contains("Message: gasté {500} en {algo}");
+    }
+
+    @Test
+    void readsSeveralSeparatePurchasesInTheOrderOfTheMessage() {
+        modelAnswers("""
+                {"amount": null, "amountCandidates": [], "description": null, "category": null, "items": [
+                  {"amount": 5000, "description": "nafta", "category": "Transporte"},
+                  {"amount": 1500, "description": "café", "category": "Alimentación"},
+                  {"amount": 800, "description": "diario", "category": null}]}""");
+
+        Extraction extraction = extractor.extract("nafta 5000, café 1500, diario 800", CATEGORIES);
+
+        assertThat(extraction).isInstanceOfSatisfying(Extraction.SeveralPurchases.class, several -> {
+            assertThat(several.items()).containsExactly(
+                    new ExpenseDraft(new BigDecimal("5000"), "nafta", "Transporte"),
+                    new ExpenseDraft(new BigDecimal("1500"), "café", "Alimentación"),
+                    new ExpenseDraft(new BigDecimal("800"), "diario", null));
+            assertThat(several.withoutAmount()).isEmpty();
+        });
+    }
+
+    @Test
+    void reportsAPurchaseWithoutAmountByWhatWasBought() {
+        modelAnswers("""
+                {"items": [
+                  {"amount": 5000, "description": "nafta", "category": "Transporte"},
+                  {"amount": null, "description": " fideos ", "category": "Alimentación"}]}""");
+
+        Extraction extraction = extractor.extract("nafta 5000 y fideos", CATEGORIES);
+
+        assertThat(extraction).isInstanceOfSatisfying(Extraction.SeveralPurchases.class, several -> {
+            assertThat(several.items()).extracting(ExpenseDraft::description).containsExactly("nafta");
+            assertThat(several.withoutAmount())
+                    .containsExactly(new Extraction.MissingAmount("fideos", "Alimentación"));
+        });
+    }
+
+    @Test
+    void dropsAnItemThatSaysNeitherAmountNorWhatWasBought() {
+        modelAnswers("""
+                {"items": [
+                  {"amount": 5000, "description": "nafta", "category": "Transporte"},
+                  {"amount": null, "description": "", "category": null}]}""");
+
+        ExpenseDraft expense = found("nafta 5000 y algo");
+
+        assertThat(expense.description()).isEqualTo("nafta");
+    }
+
+    @Test
+    void aSinglePurchaseInItemsReadsAsOnePurchase() {
+        modelAnswers("""
+                {"amount": null, "description": null, "category": null, "items": [
+                  {"amount": 5000, "description": "nafta", "category": "Transporte"}]}""");
+
+        ExpenseDraft expense = found("nafta 5000");
+
+        assertThat(expense.amount()).isEqualByComparingTo("5000");
+        assertThat(expense.categoryName()).isEqualTo("Transporte");
+    }
+
+    @Test
+    void aStatedTotalWithItsDetailIsOneExpense() {
+        modelAnswers("""
+                {"amount": 50000, "description": "super", "category": "Alimentación", "items": []}""");
+
+        ExpenseDraft expense = found("gasté 50000 en el super: leche 2000, queso 5000");
+
+        assertThat(expense.amount()).isEqualByComparingTo("50000");
+    }
+
+    @Test
+    void aStatedTotalWinsOverTheDetailTheModelAlsoListedAsItems() {
+        modelAnswers("""
+                {"amount": 50000, "amountCandidates": [], "description": "carrefour", "category": "Alimentación",
+                 "items": [
+                  {"amount": 2000, "description": "leche", "category": "Alimentación"},
+                  {"amount": 5000, "description": "queso", "category": "Alimentación"},
+                  {"amount": 30000, "description": "carne", "category": "Alimentación"}]}""");
+
+        ExpenseDraft expense = found("gasté 50000 en carrefour: leche 2000, queso 5000, carne 30000");
+
+        assertThat(expense.amount()).isEqualByComparingTo("50000");
+        assertThat(expense.description()).isEqualTo("carrefour");
+        assertThat(expense.categoryName()).isEqualTo("Alimentación");
     }
 }

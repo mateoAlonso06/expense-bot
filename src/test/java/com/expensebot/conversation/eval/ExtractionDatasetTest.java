@@ -160,4 +160,51 @@ class ExtractionDatasetTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("line 1");
     }
+
+    @Test
+    void readsACaseWithSeveralPurchases() throws IOException {
+        ExtractionDataset dataset = ExtractionDataset.load(file(
+                "{\"id\":\"a\",\"message\":\"nafta 5000 y fideos\",\"items\":["
+                        + "{\"amount\":\"5000\",\"description\":\"nafta\",\"category\":\"Transporte\"},"
+                        + "{\"amount\":null,\"description\":\"fideos\"}]}"));
+
+        ExtractionCase several = dataset.cases().getFirst();
+        assertThat(several.kind()).isEqualTo(ExtractionCase.Kind.SEVERAL);
+        assertThat(several.items()).containsExactly(
+                new ExtractionCase.Item(new BigDecimal("5000"), "nafta", "Transporte"),
+                new ExtractionCase.Item(null, "fideos", null));
+    }
+
+    @Test
+    void rejectsItemsWithASinglePurchase() throws IOException {
+        Path dataset = file("{\"id\":\"a\",\"message\":\"nafta 5000\",\"items\":["
+                + "{\"amount\":\"5000\",\"description\":\"nafta\",\"category\":\"Transporte\"}]}");
+
+        assertThatThrownBy(() -> ExtractionDataset.load(dataset))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("two or more purchases");
+    }
+
+    @Test
+    void rejectsAPurchaseWithAnAmountAndNoCategory() throws IOException {
+        Path dataset = file("{\"id\":\"a\",\"message\":\"nafta 5000, café 1500\",\"items\":["
+                + "{\"amount\":\"5000\",\"description\":\"nafta\",\"category\":\"Transporte\"},"
+                + "{\"amount\":\"1500\",\"description\":\"café\"}]}");
+
+        assertThatThrownBy(() -> ExtractionDataset.load(dataset))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("item category");
+    }
+
+    @Test
+    void rejectsItemsTogetherWithAnAmountOfTheirOwn() throws IOException {
+        Path dataset = file("{\"id\":\"a\",\"message\":\"nafta 5000, café 1500\",\"amount\":\"6500\","
+                + "\"category\":\"Transporte\",\"items\":["
+                + "{\"amount\":\"5000\",\"description\":\"nafta\",\"category\":\"Transporte\"},"
+                + "{\"amount\":\"1500\",\"description\":\"café\",\"category\":\"Alimentación\"}]}");
+
+        assertThatThrownBy(() -> ExtractionDataset.load(dataset))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("no amount, candidates, description or category of its own");
+    }
 }

@@ -52,3 +52,9 @@
 {"id":"correction-description","message":"era asado, no carnicería","correction":true,"description":"asado","reference":"carnicería","tags":["correction","reference"]}
 {"id":"correction-not-editable","message":"cambiá la fecha a ayer","correction":true,"tags":["correction","not-editable"]}
 {"id":"correction-amount-and-category","message":"perdón, eran 1800 y era de salud","correction":true,"amount":"1800","category":"Salud","tags":["correction"]}
+{"id":"several-separate-amounts","message":"nafta 5000, café 1500, peaje 800","items":[{"amount":"5000","description":"nafta","category":"Transporte"},{"amount":"1500","description":"café","category":"Alimentación"},{"amount":"800","description":"peaje","category":"Transporte"}],"tags":["several"]}
+{"id":"several-under-a-heading","message":"en el super: leche 2000, queso 5000","items":[{"amount":"2000","description":"leche","category":"Alimentación"},{"amount":"5000","description":"queso","category":"Alimentación"}],"tags":["several","heading"]}
+{"id":"several-one-without-amount","message":"pagué la luz 25000 y compré fideos","items":[{"amount":"25000","description":"luz","category":"Servicios"},{"amount":null,"description":"fideos","category":"Alimentación"}],"tags":["several","missing-amount"]}
+{"id":"several-lines","message":"uber 3500\nfarmacia 12.000,50\ncine 8000","items":[{"amount":"3500","description":"uber","category":"Transporte"},{"amount":"12000.50","description":"farmacia","category":"Salud"},{"amount":"8000","description":"cine","category":"Ocio"}],"tags":["several","amount-format"]}
+{"id":"total-with-detail","message":"gasté 50000 en carrefour: leche 2000, queso 5000, carne 30000","amount":"50000","description":"carrefour","category":"Alimentación","tags":["several","stated-total"]}
+{"id":"total-at-the-end","message":"super: pan 1500, leche 2000, total 3500","amount":"3500","description":"super","category":"Alimentación","tags":["several","stated-total"]}

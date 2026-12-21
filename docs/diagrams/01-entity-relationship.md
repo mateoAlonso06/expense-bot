@@ -47,6 +47,7 @@ erDiagram
         date spent_on "immutable"
         varchar source_channel "immutable"
         text original_message "immutable"
+        uuid message_ref "shared by the expenses of one message; null before V10"
     }
     PROCESSED_MESSAGE {
         varchar channel PK

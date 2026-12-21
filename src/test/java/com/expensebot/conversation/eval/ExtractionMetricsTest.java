@@ -186,4 +186,89 @@ class ExtractionMetricsTest {
                 new Extraction.MissingAmount(null, null), null, 1))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    private static ExtractionCase several(ExtractionCase.Item... items) {
+        return new ExtractionCase("s", "message s", null, null, null, null, null, List.of("several"), null, null,
+                List.of(items));
+    }
+
+    private static ExtractionCase.Item item(String amount, String description, String category) {
+        BigDecimal value = amount == null ? null : new BigDecimal(amount);
+        return new ExtractionCase.Item(value, description, category);
+    }
+
+    private static ExtractionOutcome read(ExtractionCase expected, List<ExpenseDraft> items,
+                                          List<Extraction.MissingAmount> withoutAmount) {
+        return new ExtractionOutcome(expected, new Extraction.SeveralPurchases(items, withoutAmount), "Otros", 10);
+    }
+
+    private static ExpenseDraft draft(String amount, String category) {
+        return new ExpenseDraft(new BigDecimal(amount), "x", category);
+    }
+
+    @Test
+    void severalPurchasesAreRightWhenEveryPurchaseIs() {
+        ExtractionCase expected = several(item("5000", "nafta", "Transporte"), item("1500", "café", "Alimentación"),
+                item(null, "fideos", null));
+
+        ExtractionOutcome outcome = read(expected,
+                List.of(draft("5000.00", "Transporte"), draft("1500", "Alimentación")),
+                List.of(new Extraction.MissingAmount("fideos", null)));
+
+        assertThat(outcome.amountCorrect()).isTrue();
+        assertThat(outcome.itemAmount()).isEqualTo(new ExtractionMetrics.Rate(3, 3));
+        assertThat(outcome.itemCategory()).isEqualTo(new ExtractionMetrics.Rate(2, 2));
+        assertThat(outcome.failed()).isFalse();
+    }
+
+    @Test
+    void eachPurchaseIsScoredOnItsOwnInTheOrderOfTheMessage() {
+        ExtractionCase expected = several(item("5000", "nafta", "Transporte"), item("1500", "café", "Alimentación"),
+                item(null, "fideos", null));
+
+        // the second amount is wrong and the purchase without an amount was not reported
+        ExtractionOutcome outcome = read(expected,
+                List.of(draft("5000", "Transporte"), draft("1600", "Alimentación")), List.of());
+
+        assertThat(outcome.amountCorrect()).isFalse();
+        assertThat(outcome.itemAmount()).isEqualTo(new ExtractionMetrics.Rate(1, 3));
+        assertThat(outcome.failed()).isTrue();
+    }
+
+    @Test
+    void aWrongCategoryOfOnePurchaseFailsTheCase() {
+        ExtractionCase expected = several(item("5000", "nafta", "Transporte"), item("1500", "café", "Alimentación"));
+
+        ExtractionOutcome outcome = read(expected,
+                List.of(draft("5000", "Transporte"), draft("1500", "No existe")), List.of());
+
+        assertThat(outcome.amountCorrect()).isTrue();
+        // an unknown name resolves to Otros, like the app does
+        assertThat(outcome.itemCategory()).isEqualTo(new ExtractionMetrics.Rate(1, 2));
+        assertThat(outcome.failed()).isTrue();
+    }
+
+    @Test
+    void oneExpenseForSeveralPurchasesGetsNoPurchaseRight() {
+        ExtractionCase expected = several(item("5000", "nafta", "Transporte"), item("1500", "café", "Alimentación"));
+
+        ExtractionOutcome outcome = found(expected, "6500", "Transporte");
+
+        assertThat(outcome.amountCorrect()).isFalse();
+        assertThat(outcome.itemAmount()).isEqualTo(new ExtractionMetrics.Rate(0, 2));
+    }
+
+    @Test
+    void addsUpThePurchasesOfEveryCaseAndLeavesThemOutForSinglePurchases() {
+        ExtractionCase expected = several(item("5000", "nafta", "Transporte"), item("1500", "café", "Alimentación"));
+        ExtractionOutcome right = read(expected,
+                List.of(draft("5000", "Transporte"), draft("1500", "Alimentación")), List.of());
+        ExtractionOutcome single = found(expense("a", "100", "Servicios"), "100", "Servicios");
+
+        ExtractionMetrics metrics = ExtractionMetrics.score(List.of(right, single));
+
+        assertThat(metrics.items()).isEqualTo(new ExtractionMetrics.Rate(2, 2));
+        assertThat(metrics.itemCategory()).isEqualTo(new ExtractionMetrics.Rate(2, 2));
+        assertThat(ExtractionMetrics.score(List.of(single)).items().percent()).isNull();
+    }
 }

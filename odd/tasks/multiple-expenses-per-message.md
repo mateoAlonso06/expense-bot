@@ -47,7 +47,7 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - [x] P4a — Spring AI extractor: schema with items, prompt rules; adapter tests with a mocked `ChatModel`.
 - [x] P4b — Eval cases (total with detail, separate amounts, heading, missing amount) scored per item; the user runs the eval. Split from P4 because the eval has its own case/outcome/metrics/report classes.
 - [x] P5 — Correction without a reference after a multi-item message asks which one (reuses #61). Unit tests and one Telegram flow test.
-- [ ] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
+- [x] P6 — Docs: README / `docs/testing.md` counts and names, `docs/observability.md` if a tag changes.
 
 ## Acceptance criteria (from #46, adjusted by the design)
 - A message with several separate items, each with an amount, stores one expense per item, all or none.
@@ -69,11 +69,11 @@ Today a message stores at most one expense. Users report a whole outing at once 
 - P3 committed: `Extraction.SeveralPurchases(items, withoutAmount)`; cap `MAX_PURCHASES = 20`. RegisterExpenseFromTextTest 32, ExtractionTest 4, ArchitectureTest 5; full suite 485 run, 0 failures, 0 errors, 1 skipped. Nested calls split into named local variables (readability rule agreed with the user). The extractor does not produce the variant yet (P4).
 - P4a committed: `ExtractedExpense.items` + `ExtractedItem`; prompt rules for a stated total, separate purchases, headings and items without an amount. SpringAiExpenseExtractorTest 23 (5 new); full suite 490 run, 0 failures, 0 errors, 1 skipped.
 - P4b: dataset +6 cases (60): 4 several purchases (separate amounts, heading, one without amount, one per line) and 2 stated totals. `ExtractionCase.items`, kind SEVERAL; per-purchase metrics `items` and `itemCategory` (summary, report.md, report.json; not in the HISTORY row, whose columns stay as they are). Full suite 500 run, 0 failures, 0 errors, 1 skipped. Pending: the user runs the eval.
-- Engram mirror `odd/multiple-expenses-per-message/tasks`: **pending** (Engram server disconnected).
 - P4b eval runs: ordered steps broke "gasté 3000" and the stated total (56/60); a stated total now wins over items in Java; a "single amount" step fixed "gasté 3000" but lost the item without an amount (57/60, items 8/10), so the single amount became the fallback rule.
 - 2026-12-21: OpenAI retires `gpt-4o-mini` on 2027-01-14. Switched to `gpt-6-luna`, reasoning `none` (#45): extraction 60/60 amounts, 48/49 categories, items 10/10; candidate picker 20/20 (18/20 before). Full suite 502 run, 0 failures, 1 skipped.
 - P4b committed (`78f1012`), model switch committed (`0e0cd9e`).
-- P5 reviewed and committed: `CorrectRecentExpense` asks which expense when the last message stored several. `created_at` is now `clock_timestamp()` on insert: `now()` is the transaction start, so the expenses of one message tied and were listed in random order. 6 new tests (4 unit, 1 persistence, 1 Telegram flow), 3 of them seen failing first. Full suite 508 run, 0 failures, 1 skipped.
+- P5 reviewed and committed (`b14787f`): `CorrectRecentExpense` asks which expense when the last message stored several. `created_at` is now `clock_timestamp()` on insert: `now()` is the transaction start, so the expenses of one message tied and were listed in random order. 6 new tests (4 unit, 1 persistence, 1 Telegram flow), 3 of them seen failing first. Full suite 508 run, 0 failures, 1 skipped.
+- P6 reviewed and committed: README, `docs/testing.md` (counts taken from a real run: 507 + 1 opt-in, 399 without Docker, 108 with it; two classes were missing from the list), `docs/observability.md`, ER diagram (`message_ref`), CLAUDE.md decisions, Engram and local memory.
 
 ## Next step
-P6 (docs), then the pull request when the user asks for it.
+None: all tasks are done. Voice notes reuse this flow once #17 transcribes them.

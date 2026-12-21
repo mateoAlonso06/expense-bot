@@ -58,6 +58,8 @@ Each module has `domain`, `application`, `infrastructure`.
 - Idempotency: unique `(channel, event_id)`, where `event_id` is a delivery id unique across the whole channel. Telegram's `message_id` is only unique per chat, so the Telegram adapter uses the `update_id`; WhatsApp uses its message id.
 - Categories: global base catalog seeded by Flyway (`user_id` null). Category names are user-facing data and are seeded in Spanish (`Alimentación`, `Vivienda`, `Transporte`, `Salud`, `Ocio`, `Servicios`, `Otros`). In code, docs and issues the fallback category is still called `Other`; its seeded display name is `Otros`. It is a system category (never deletable or renamable) and is always looked up by its stable id `00000000-0000-0000-0000-000000000001`, never by name. Users never have to provide a category; the agent infers it and falls back to `Other`. Custom categories are v2.
 - Expenses: amount `NUMERIC(19,2)` / `BigDecimal`, explicit currency (ARS). Only amount, description and category are editable; date, source channel and original message are immutable.
+- Several expenses per message: separate amounts without a total store one expense each, all or none; a stated total is one expense for the total, whatever detail follows. The expenses of one message share a `message_ref`. A correction without a reference applies to the last message; when that message stored several expenses, the bot asks which one.
+- LLM: OpenAI `gpt-6-luna` with reasoning effort `none` and temperature 0 (`OPENAI_MODEL`, `OPENAI_REASONING_EFFORT`). Changing the model or a prompt requires running the extraction eval before and after (`eval/extraction/HISTORY.md`).
 - Only the amount is mandatory to extract; a low-confidence category never triggers a question.
 
 ## Local environment

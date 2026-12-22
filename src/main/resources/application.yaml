@@ -36,6 +36,12 @@ spring:
         # extraction should be repeatable: the same message gives the same answer
         temperature: 0.0
 
+springdoc:
+  api-docs:
+    # API docs at /v3/api-docs and Swagger UI at /swagger-ui.html, both public; turn them on only in local
+    # development (API_DOCS_ENABLED=true). Swagger UI needs the docs, so this one flag switches both.
+    enabled: ${API_DOCS_ENABLED:false}
+
 cors:
   # origins (scheme + host + port) whose browser pages may call the API, comma-separated
   allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}

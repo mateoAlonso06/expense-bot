@@ -97,6 +97,7 @@ Secrets are never committed. `.env` is ignored by git.
 | `KEYCLOAK_ISSUER_URI` | app | `http://localhost:8081/realms/expense-bot` | Realm whose tokens the API accepts (`iss` claim) |
 | `KEYCLOAK_API_AUDIENCE` | app | `expense-bot-api` | Audience the API requires in tokens (`aud` claim) |
 | `CORS_ALLOWED_ORIGINS` | app | `http://localhost:5173` | Comma-separated origins (scheme + host + port) of the web panel allowed to call the API from the browser |
+| `API_DOCS_ENABLED` | app | `false` | `true` serves the API docs (`/v3/api-docs`) and Swagger UI (`/swagger-ui.html`) without a token; local development only |
 | `KEYCLOAK_ADMIN` | compose | `admin` | Keycloak admin user (local only) |
 | `KEYCLOAK_ADMIN_PASSWORD` | compose | `admin` | Keycloak admin password (local only) |
 | `GOOGLE_CLIENT_ID` | compose | none (required) | Google OAuth client ID used by Keycloak |
@@ -163,6 +164,8 @@ TOKEN=$(curl -s http://localhost:8081/realms/expense-bot/protocol/openid-connect
 
 curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/categories
 ```
+
+To try the endpoints from the browser instead, start the app with `API_DOCS_ENABLED=true` and open `http://localhost:8080/swagger-ui.html`. The page itself needs no token; click *Authorize*, paste the value of `$TOKEN` and every request sent from the page carries it.
 
 To re-import the realm, remove the Keycloak volume. This deletes its users: the ones registered again get a new id (`sub`), so profiles, Telegram links and expenses in Postgres stay with the old id, and a Telegram account linked to it cannot be linked again. To start clean, stop the app and remove the Postgres volume too (this deletes all local data):
 

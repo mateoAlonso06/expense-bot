@@ -35,6 +35,8 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/prometheus").permitAll()
                         // Telegram has no JWT; the controller checks its shared secret instead.
                         .requestMatchers("/api/telegram/webhook").permitAll()
+                        // API docs and Swagger UI; they only exist when springdoc is enabled (API_DOCS_ENABLED).
+                        .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2.jwt(Customizer.withDefaults()))
                 .addFilterAfter(new UserProvisioningFilter(provisionUserProfile), BearerTokenAuthenticationFilter.class)

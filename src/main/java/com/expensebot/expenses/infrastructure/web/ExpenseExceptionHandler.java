@@ -2,6 +2,7 @@ package com.expensebot.expenses.infrastructure.web;
 
 import com.expensebot.expenses.ExpenseNotFoundException;
 import com.expensebot.expenses.FutureMonthException;
+import com.expensebot.expenses.InvalidPeriodException;
 import com.expensebot.expenses.UnknownCategoryException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -24,6 +25,11 @@ class ExpenseExceptionHandler {
 
     @ExceptionHandler(UnknownCategoryException.class)
     ProblemDetail unknownCategory(UnknownCategoryException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidPeriodException.class)
+    ProblemDetail invalidPeriod(InvalidPeriodException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 

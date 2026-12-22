@@ -2,6 +2,7 @@ package com.expensebot.expenses.infrastructure.web;
 
 import com.expensebot.accounts.ProvisionUserProfileUseCase;
 import com.expensebot.config.SecurityConfig;
+import com.expensebot.expenses.CategoryTotal;
 import com.expensebot.expenses.EditExpenseCommand;
 import com.expensebot.expenses.EditExpenseUseCase;
 import com.expensebot.expenses.ExpenseCursor;
@@ -9,10 +10,12 @@ import com.expensebot.expenses.ExpenseNotFoundException;
 import com.expensebot.expenses.ExpensePage;
 import com.expensebot.expenses.FutureMonthException;
 import com.expensebot.expenses.GetMonthlySummaryUseCase;
+import com.expensebot.expenses.GetSpendingByCategoryUseCase;
+import com.expensebot.expenses.InvalidPeriodException;
 import com.expensebot.expenses.ListExpensesUseCase;
 import com.expensebot.expenses.MonthlySummary;
-import com.expensebot.expenses.MonthlySummary.CategoryTotal;
 import com.expensebot.expenses.RegisteredExpense;
+import com.expensebot.expenses.SpendingByCategory;
 import com.expensebot.expenses.UnknownCategoryException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -58,6 +61,8 @@ class ExpenseControllerTest {
     private GetMonthlySummaryUseCase getMonthlySummary;
     @MockitoBean
     private ListExpensesUseCase listExpenses;
+    @MockitoBean
+    private GetSpendingByCategoryUseCase getSpendingByCategory;
     // Required by SecurityConfig, which wires the provisioning filter.
     @MockitoBean
     private ProvisionUserProfileUseCase provisionUserProfile;
@@ -74,6 +79,11 @@ class ExpenseControllerTest {
 
     private ResultActions getSummary(String query) throws Exception {
         return mockMvc.perform(get("/api/expenses/summary" + query)
+                .with(jwt().jwt(token -> token.subject(USER.toString()).claim("email", "ana@example.com"))));
+    }
+
+    private ResultActions getSpendingByCategory(String query) throws Exception {
+        return mockMvc.perform(get("/api/expenses/totals/by-category" + query)
                 .with(jwt().jwt(token -> token.subject(USER.toString()).claim("email", "ana@example.com"))));
     }
 
@@ -216,6 +226,65 @@ class ExpenseControllerTest {
     void summaryRequiresAToken() throws Exception {
         mockMvc.perform(get("/api/expenses/summary")).andExpect(status().isUnauthorized());
         verifyNoInteractions(getMonthlySummary);
+    }
+
+    @Test
+    void addsUpTheRequestedPeriodByCategoryForTheUserInTheToken() throws Exception {
+        var category = UUID.randomUUID();
+        var from = LocalDate.of(2026, 12, 8);
+        var to = LocalDate.of(2026, 12, 14);
+        when(getSpendingByCategory.execute(USER, from, to)).thenReturn(new SpendingByCategory(from, to, "ARS",
+                new BigDecimal("40000.00"), 8,
+                List.of(new CategoryTotal(category, "Alimentación", new BigDecimal("40000.00"), 8,
+                        new BigDecimal("100.0")))));
+
+        getSpendingByCategory("?from=2026-12-08&to=2026-12-14")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value("2026-12-08"))
+                .andExpect(jsonPath("$.to").value("2026-12-14"))
+                .andExpect(jsonPath("$.currency").value("ARS"))
+                .andExpect(jsonPath("$.total").value(40000.00))
+                .andExpect(jsonPath("$.count").value(8))
+                .andExpect(jsonPath("$.byCategory[0].categoryId").value(category.toString()))
+                .andExpect(jsonPath("$.byCategory[0].name").value("Alimentación"))
+                .andExpect(jsonPath("$.byCategory[0].total").value(40000.00))
+                .andExpect(jsonPath("$.byCategory[0].count").value(8))
+                .andExpect(jsonPath("$.byCategory[0].share").value(100.0));
+    }
+
+    @Test
+    void leavesThePeriodToTheUseCaseWhenItIsNotSent() throws Exception {
+        getSpendingByCategory("").andExpect(status().isOk());
+        verify(getSpendingByCategory).execute(USER, null, null);
+    }
+
+    @Test
+    void rejectsAMalformedDate() throws Exception {
+        for (String date : List.of("2026-12", "2026-12-32", "17/12/2026", "hoy")) {
+            getSpendingByCategory("?from=" + date)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.status").value(400))
+                    .andExpect(jsonPath("$.detail").value("Failed to convert 'from' with value: '" + date + "'"));
+        }
+        verifyNoInteractions(getSpendingByCategory);
+    }
+
+    @Test
+    void rejectsAnInvalidPeriod() throws Exception {
+        var from = LocalDate.of(2026, 12, 10);
+        var to = LocalDate.of(2026, 12, 5);
+        when(getSpendingByCategory.execute(USER, from, to))
+                .thenThrow(new InvalidPeriodException("'from' must not be after 'to'"));
+
+        getSpendingByCategory("?from=2026-12-10&to=2026-12-05")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("'from' must not be after 'to'"));
+    }
+
+    @Test
+    void spendingByCategoryRequiresAToken() throws Exception {
+        mockMvc.perform(get("/api/expenses/totals/by-category")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(getSpendingByCategory);
     }
 
     @Test

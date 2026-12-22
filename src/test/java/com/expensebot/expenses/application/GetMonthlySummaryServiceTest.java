@@ -1,8 +1,8 @@
 package com.expensebot.expenses.application;
 
+import com.expensebot.expenses.CategoryTotal;
 import com.expensebot.expenses.FutureMonthException;
 import com.expensebot.expenses.MonthlySummary;
-import com.expensebot.expenses.MonthlySummary.CategoryTotal;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

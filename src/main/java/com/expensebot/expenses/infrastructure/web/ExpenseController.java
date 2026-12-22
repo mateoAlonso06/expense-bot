@@ -4,10 +4,14 @@ import com.expensebot.expenses.EditExpenseCommand;
 import com.expensebot.expenses.EditExpenseUseCase;
 import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.GetMonthlySummaryUseCase;
+import com.expensebot.expenses.GetSpendingByCategoryUseCase;
 import com.expensebot.expenses.ListExpensesUseCase;
 import com.expensebot.expenses.MonthlySummary;
 import com.expensebot.expenses.RegisteredExpense;
+import com.expensebot.expenses.SpendingByCategory;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.format.annotation.DateTimeFormat.ISO;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -20,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.UUID;
 
@@ -31,12 +36,14 @@ public class ExpenseController {
     private final EditExpenseUseCase editExpense;
     private final GetMonthlySummaryUseCase getMonthlySummary;
     private final ListExpensesUseCase listExpenses;
+    private final GetSpendingByCategoryUseCase getSpendingByCategory;
 
     public ExpenseController(EditExpenseUseCase editExpense, GetMonthlySummaryUseCase getMonthlySummary,
-                             ListExpensesUseCase listExpenses) {
+                             ListExpensesUseCase listExpenses, GetSpendingByCategoryUseCase getSpendingByCategory) {
         this.editExpense = editExpense;
         this.getMonthlySummary = getMonthlySummary;
         this.listExpenses = listExpenses;
+        this.getSpendingByCategory = getSpendingByCategory;
     }
 
     /** @param before the {@code nextCursor} of the previous page; without it, the newest expenses */
@@ -58,6 +65,18 @@ public class ExpenseController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Month must be like 2026-11");
         }
         return getMonthlySummary.execute(userId(jwt), month);
+    }
+
+    /**
+     * @param from first day, as {@code 2026-12-01}, included
+     * @param to   last day, included; the defaults are in {@link GetSpendingByCategoryUseCase}
+     */
+    @GetMapping("/totals/by-category")
+    public SpendingByCategory spendingByCategory(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate to) {
+        return getSpendingByCategory.execute(userId(jwt), from, to);
     }
 
     @PatchMapping("/{id}")

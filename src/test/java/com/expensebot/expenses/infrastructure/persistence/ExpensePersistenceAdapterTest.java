@@ -3,8 +3,10 @@ package com.expensebot.expenses.infrastructure.persistence;
 import com.expensebot.accounts.Channel;
 import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.ExpensePage;
+import com.expensebot.expenses.Granularity;
 import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.application.ListedExpense;
+import com.expensebot.expenses.application.PeriodSpending;
 import com.expensebot.expenses.domain.Category;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
@@ -328,6 +330,51 @@ class ExpensePersistenceAdapterTest {
         spent(userId, food(), "100", MONTH_START.minusDays(1));
 
         assertThat(adapter.sumByCategory(userId, MONTH_START, MONTH_END)).isEmpty();
+    }
+
+    @Test
+    void sumsAndCountsPerDayOldestFirst() {
+        spent(userId, food(), "100.50", DAY.plusDays(2));
+        spent(userId, food(), "200", DAY);
+        spent(userId, Category.OTHER_ID, "50", DAY);
+
+        assertThat(adapter.sumByPeriod(userId, MONTH_START, MONTH_END, Granularity.DAY)).containsExactly(
+                new PeriodSpending(DAY, new BigDecimal("250.00"), 2),
+                new PeriodSpending(DAY.plusDays(2), new BigDecimal("100.50"), 1));
+    }
+
+    @Test
+    void sumsAndCountsPerMonthFromItsFirstDay() {
+        LocalDate october31 = LocalDate.of(2026, 10, 31);
+        LocalDate december1 = LocalDate.of(2026, 12, 1);
+        spent(userId, food(), "1", october31);
+        spent(userId, food(), "10", MONTH_START);
+        spent(userId, food(), "100", MONTH_END);
+        spent(userId, food(), "1000", december1);
+
+        assertThat(adapter.sumByPeriod(userId, october31, december1, Granularity.MONTH)).containsExactly(
+                new PeriodSpending(LocalDate.of(2026, 10, 1), new BigDecimal("1.00"), 1),
+                new PeriodSpending(MONTH_START, new BigDecimal("110.00"), 2),
+                new PeriodSpending(december1, new BigDecimal("1000.00"), 1));
+    }
+
+    @Test
+    void aMonthCutByThePeriodOnlyAddsTheDaysInside() {
+        spent(userId, food(), "1", DAY.minusDays(1));
+        spent(userId, food(), "10", DAY);
+
+        assertThat(adapter.sumByPeriod(userId, DAY, MONTH_END, Granularity.MONTH)).containsExactly(
+                new PeriodSpending(MONTH_START, new BigDecimal("10.00"), 1));
+    }
+
+    @Test
+    void sumPerPeriodLeavesOutOtherUsersAndDaysOutsideThePeriod() {
+        spent(userId, food(), "100", DAY);
+        spent(userId, food(), "7", MONTH_END.plusDays(1));
+        spent(anotherUser(), food(), "900", DAY);
+
+        assertThat(adapter.sumByPeriod(userId, MONTH_START, MONTH_END, Granularity.DAY)).containsExactly(
+                new PeriodSpending(DAY, new BigDecimal("100.00"), 1));
     }
 
     @Test

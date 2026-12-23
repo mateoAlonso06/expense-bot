@@ -11,11 +11,15 @@ import com.expensebot.expenses.ExpensePage;
 import com.expensebot.expenses.FutureMonthException;
 import com.expensebot.expenses.GetMonthlySummaryUseCase;
 import com.expensebot.expenses.GetSpendingByCategoryUseCase;
+import com.expensebot.expenses.GetSpendingOverTimeUseCase;
+import com.expensebot.expenses.Granularity;
 import com.expensebot.expenses.InvalidPeriodException;
 import com.expensebot.expenses.ListExpensesUseCase;
 import com.expensebot.expenses.MonthlySummary;
+import com.expensebot.expenses.PeriodTotal;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.SpendingByCategory;
+import com.expensebot.expenses.SpendingOverTime;
 import com.expensebot.expenses.UnknownCategoryException;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -63,6 +67,8 @@ class ExpenseControllerTest {
     private ListExpensesUseCase listExpenses;
     @MockitoBean
     private GetSpendingByCategoryUseCase getSpendingByCategory;
+    @MockitoBean
+    private GetSpendingOverTimeUseCase getSpendingOverTime;
     // Required by SecurityConfig, which wires the provisioning filter.
     @MockitoBean
     private ProvisionUserProfileUseCase provisionUserProfile;
@@ -84,6 +90,11 @@ class ExpenseControllerTest {
 
     private ResultActions getSpendingByCategory(String query) throws Exception {
         return mockMvc.perform(get("/api/expenses/totals/by-category" + query)
+                .with(jwt().jwt(token -> token.subject(USER.toString()).claim("email", "ana@example.com"))));
+    }
+
+    private ResultActions getSpendingOverTime(String query) throws Exception {
+        return mockMvc.perform(get("/api/expenses/totals/over-time" + query)
                 .with(jwt().jwt(token -> token.subject(USER.toString()).claim("email", "ana@example.com"))));
     }
 
@@ -285,6 +296,93 @@ class ExpenseControllerTest {
     void spendingByCategoryRequiresAToken() throws Exception {
         mockMvc.perform(get("/api/expenses/totals/by-category")).andExpect(status().isUnauthorized());
         verifyNoInteractions(getSpendingByCategory);
+    }
+
+    @Test
+    void addsUpTheRequestedPeriodOverTimeForTheUserInTheToken() throws Exception {
+        var from = LocalDate.of(2026, 12, 1);
+        var to = LocalDate.of(2026, 12, 2);
+        when(getSpendingOverTime.execute(USER, from, to, Granularity.DAY)).thenReturn(new SpendingOverTime(from, to,
+                "ARS", Granularity.DAY, new BigDecimal("12000.00"), 2,
+                List.of(new PeriodTotal(from, new BigDecimal("0.00"), 0),
+                        new PeriodTotal(to, new BigDecimal("12000.00"), 2))));
+
+        getSpendingOverTime("?from=2026-12-01&to=2026-12-02&granularity=day")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.from").value("2026-12-01"))
+                .andExpect(jsonPath("$.to").value("2026-12-02"))
+                .andExpect(jsonPath("$.currency").value("ARS"))
+                .andExpect(jsonPath("$.granularity").value("day"))
+                .andExpect(jsonPath("$.total").value(12000.00))
+                .andExpect(jsonPath("$.count").value(2))
+                .andExpect(jsonPath("$.points.length()").value(2))
+                .andExpect(jsonPath("$.points[0].start").value("2026-12-01"))
+                .andExpect(jsonPath("$.points[0].total").value(0.00))
+                .andExpect(jsonPath("$.points[0].count").value(0))
+                .andExpect(jsonPath("$.points[1].start").value("2026-12-02"))
+                .andExpect(jsonPath("$.points[1].total").value(12000.00))
+                .andExpect(jsonPath("$.points[1].count").value(2));
+    }
+
+    private static SpendingOverTime noSpending(Granularity granularity) {
+        var today = LocalDate.of(2026, 12, 17);
+        return new SpendingOverTime(today, today, "ARS", granularity, new BigDecimal("0.00"), 0, List.of());
+    }
+
+    @Test
+    void groupsByDayAndLeavesThePeriodToTheUseCaseWhenNothingIsSent() throws Exception {
+        when(getSpendingOverTime.execute(USER, null, null, Granularity.DAY)).thenReturn(noSpending(Granularity.DAY));
+
+        getSpendingOverTime("").andExpect(status().isOk());
+        verify(getSpendingOverTime).execute(USER, null, null, Granularity.DAY);
+    }
+
+    @Test
+    void groupsByMonthWhenAsked() throws Exception {
+        when(getSpendingOverTime.execute(USER, null, null, Granularity.MONTH))
+                .thenReturn(noSpending(Granularity.MONTH));
+
+        getSpendingOverTime("?granularity=month")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.granularity").value("month"));
+        verify(getSpendingOverTime).execute(USER, null, null, Granularity.MONTH);
+    }
+
+    @Test
+    void rejectsAnUnknownGranularity() throws Exception {
+        for (String granularity : List.of("week", "year", "dia")) {
+            getSpendingOverTime("?granularity=" + granularity)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail")
+                            .value("Failed to convert 'granularity' with value: '" + granularity + "'"));
+        }
+        verifyNoInteractions(getSpendingOverTime);
+    }
+
+    @Test
+    void rejectsAMalformedDateOverTime() throws Exception {
+        getSpendingOverTime("?to=hoy")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Failed to convert 'to' with value: 'hoy'"));
+        verifyNoInteractions(getSpendingOverTime);
+    }
+
+    @Test
+    void rejectsAPeriodWithTooManyPoints() throws Exception {
+        var from = LocalDate.of(2020, 1, 1);
+        String message = "The period has more than 366 points; use a shorter period or a larger granularity";
+        when(getSpendingOverTime.execute(USER, from, null, Granularity.DAY))
+                .thenThrow(new InvalidPeriodException(message));
+
+        getSpendingOverTime("?from=2020-01-01")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(message));
+    }
+
+    @Test
+    void spendingOverTimeRequiresAToken() throws Exception {
+        mockMvc.perform(get("/api/expenses/totals/over-time")).andExpect(status().isUnauthorized());
+        verifyNoInteractions(getSpendingOverTime);
     }
 
     @Test

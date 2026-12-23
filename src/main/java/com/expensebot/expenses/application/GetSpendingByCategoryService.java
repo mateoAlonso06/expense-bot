@@ -1,7 +1,6 @@
 package com.expensebot.expenses.application;
 
 import com.expensebot.expenses.GetSpendingByCategoryUseCase;
-import com.expensebot.expenses.InvalidPeriodException;
 import com.expensebot.expenses.SpendingByCategory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -37,25 +36,11 @@ public class GetSpendingByCategoryService implements GetSpendingByCategoryUseCas
         Objects.requireNonNull(userId, "User id is required");
         // "Today" is the user's day, not the server's: in Buenos Aires the day starts 3 hours after UTC.
         LocalDate today = LocalDate.now(clock.withZone(zone));
-        LocalDate end = to != null ? to : today;
-        LocalDate start = from != null ? from : end.withDayOfMonth(1);
+        ReportingPeriod period = ReportingPeriod.resolve(from, to, today);
 
-        // PostgreSQL stores years before 1 (as BC), but no expense can be dated there.
-        if (start.getYear() < 1) {
-            throw new InvalidPeriodException("Dates must be from year 1 on");
-        }
-        // Checked before 'from' against 'to': without 'to', the end is today, and the user never sent a 'to'.
-        if (start.isAfter(today)) {
-            throw new InvalidPeriodException("The period starts after today");
-        }
-        if (start.isAfter(end)) {
-            throw new InvalidPeriodException("'from' must not be after 'to'");
-        }
-        LocalDate cutEnd = end.isAfter(today) ? today : end;
-
-        List<CategorySpending> spending = expenseRepository.sumByCategory(userId, start, cutEnd);
+        List<CategorySpending> spending = expenseRepository.sumByCategory(userId, period.start(), period.end());
         CategoryBreakdown breakdown = CategoryBreakdown.of(spending);
-        return new SpendingByCategory(start, cutEnd, currency, breakdown.total(), breakdown.count(),
+        return new SpendingByCategory(period.start(), period.end(), currency, breakdown.total(), breakdown.count(),
                 breakdown.byCategory());
     }
 }

@@ -5,10 +5,13 @@ import com.expensebot.expenses.EditExpenseUseCase;
 import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.GetMonthlySummaryUseCase;
 import com.expensebot.expenses.GetSpendingByCategoryUseCase;
+import com.expensebot.expenses.GetSpendingOverTimeUseCase;
+import com.expensebot.expenses.Granularity;
 import com.expensebot.expenses.ListExpensesUseCase;
 import com.expensebot.expenses.MonthlySummary;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.SpendingByCategory;
+import com.expensebot.expenses.SpendingOverTime;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
@@ -37,13 +40,16 @@ public class ExpenseController {
     private final GetMonthlySummaryUseCase getMonthlySummary;
     private final ListExpensesUseCase listExpenses;
     private final GetSpendingByCategoryUseCase getSpendingByCategory;
+    private final GetSpendingOverTimeUseCase getSpendingOverTime;
 
     public ExpenseController(EditExpenseUseCase editExpense, GetMonthlySummaryUseCase getMonthlySummary,
-                             ListExpensesUseCase listExpenses, GetSpendingByCategoryUseCase getSpendingByCategory) {
+                             ListExpensesUseCase listExpenses, GetSpendingByCategoryUseCase getSpendingByCategory,
+                             GetSpendingOverTimeUseCase getSpendingOverTime) {
         this.editExpense = editExpense;
         this.getMonthlySummary = getMonthlySummary;
         this.listExpenses = listExpenses;
         this.getSpendingByCategory = getSpendingByCategory;
+        this.getSpendingOverTime = getSpendingOverTime;
     }
 
     /** @param before the {@code nextCursor} of the previous page; without it, the newest expenses */
@@ -77,6 +83,21 @@ public class ExpenseController {
             @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate to) {
         return getSpendingByCategory.execute(userId(jwt), from, to);
+    }
+
+    /**
+     * @param from        first day, as {@code 2026-12-01}, included
+     * @param to          last day, included; the defaults are in {@link GetSpendingByCategoryUseCase}
+     * @param granularity {@code day} or {@code month}: the size of each point
+     */
+    @GetMapping("/totals/over-time")
+    public SpendingOverTimeResponse spendingOverTime(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "day") Granularity granularity) {
+        SpendingOverTime spending = getSpendingOverTime.execute(userId(jwt), from, to, granularity);
+        return SpendingOverTimeResponse.from(spending);
     }
 
     @PatchMapping("/{id}")

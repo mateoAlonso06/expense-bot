@@ -3,10 +3,12 @@ package com.expensebot.expenses.infrastructure.persistence;
 import com.expensebot.accounts.Channel;
 import com.expensebot.expenses.ExpenseCursor;
 import com.expensebot.expenses.ExpensePage;
+import com.expensebot.expenses.Granularity;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.application.CategorySpending;
 import com.expensebot.expenses.application.ExpenseRepository;
 import com.expensebot.expenses.application.ListedExpense;
+import com.expensebot.expenses.application.PeriodSpending;
 import com.expensebot.expenses.domain.Expense;
 import com.expensebot.expenses.domain.Money;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -134,6 +136,31 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
                 .query((rs, rowNum) -> new CategorySpending(
                         rs.getObject("id", UUID.class),
                         rs.getString("name"),
+                        rs.getBigDecimal("total"),
+                        rs.getLong("expense_count")))
+                .list();
+    }
+
+    // date_trunc takes each date to the first day of its period ('day' leaves it as it is), so GROUP BY adds up one
+    // row per period. spent_on is cast to timestamp first: on a plain date PostgreSQL picks the time-zone variant, and
+    // casting back to date would then depend on the session's time zone.
+    @Override
+    public List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity) {
+        String unit = switch (granularity) {
+            case DAY -> "day";
+            case MONTH -> "month";
+        };
+        return jdbcClient
+                .sql("SELECT date_trunc(:unit, spent_on::timestamp)::date AS period_start, SUM(amount) AS total, "
+                        + "COUNT(*) AS expense_count FROM expense "
+                        + "WHERE user_id = :userId AND spent_on BETWEEN :from AND :to "
+                        + "GROUP BY period_start ORDER BY period_start")
+                .param("unit", unit)
+                .param("userId", userId)
+                .param("from", Date.valueOf(from))
+                .param("to", Date.valueOf(to))
+                .query((rs, rowNum) -> new PeriodSpending(
+                        rs.getObject("period_start", LocalDate.class),
                         rs.getBigDecimal("total"),
                         rs.getLong("expense_count")))
                 .list();

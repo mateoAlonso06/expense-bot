@@ -24,7 +24,7 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
 
 ## Tasks
 - [x] P1 — S1, S3, S5, S6, S7: by-category use case and endpoint. Inline. Commit `e0b66ea`.
-- [ ] P2 — S2, S4, S5, S6, S8: over-time query, zero filling, endpoint; PostgreSQL test. Inline.
+- [x] P2 — S2, S4, S5, S6, S8: over-time query, zero filling, endpoint; PostgreSQL test. Inline. Commit `79cb84a`.
 - [ ] P3 — Docs (README, `docs/testing.md`); the Análisis screen goes in the frontend repository as its own PR.
 
 ## Log
@@ -49,3 +49,7 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
   filling and the 366-point cap in the service; `GranularityConverter` reads lowercase values, an unknown one is a 400;
   `SpendingOverTimeResponse` writes the granularity in lowercase. RED observed per layer; 18 new tests (7 service,
   4 PostgreSQL, 7 controller); full suite 549 run, 0 failures, 1 skipped.
+- 2026-12-23, user: "sinceramente no entiendo demasiado el codigo y me he perdido en algunas reglas pero a su vez quiero
+  continuar con la app". P2 committed as `79cb84a`. P3 backend docs: README feature list (spending totals API; it also
+  no longer claims the panel edits expenses: `PATCH` exists but the panel does not call it), `docs/testing.md` counts
+  548 (fast 436, integration 112) and the new test classes. The Análisis screen in the frontend repository is pending.

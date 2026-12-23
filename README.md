@@ -12,7 +12,8 @@ Built with **Java 21, Spring Boot and Spring AI**, on PostgreSQL and Keycloak. T
 - **Ask when the amount is missing or ambiguous.** "compré una torta" gets "¿Cuánto gastaste en una torta?", and the next message completes it.
 - **Register several expenses at once.** "nafta 5000, café 1500, diario 800" stores three expenses, all or none, and answers with one summary. A message that states a total ("gasté 50000 en el súper: leche 2000, queso 5000") is one expense for the total.
 - **Correct a recent expense from the chat.** "en realidad eran 4500" fixes the last one; "la nafta eran 3500" fixes the one that matches. When the last message stored several expenses, or several match, the bot lists them and asks which one.
-- **Web panel.** Sign in with email or Google (Keycloak), see expenses by day with a monthly summary, edit amount, description or category, and link Telegram in one tap.
+- **Web panel.** Sign in with email or Google (Keycloak), see expenses by day with a monthly summary, and link Telegram in one tap. The API can also edit an expense's amount, description or category (`PATCH /api/expenses/{id}`); the panel does not use it yet.
+- **Spending totals API.** For any period (the current month by default): totals per category (`GET /api/expenses/totals/by-category`) and totals per day or per month (`GET /api/expenses/totals/over-time?granularity=day|month`), with the days or months without spending as zero. The sums run in the database. They will feed the panel's analysis screen.
 
 **Next:** deploy (#50), voice notes (#17), receipt photos (#16), asking the bot about your spending (#40), monthly limits per category (#20), WhatsApp (#27).
 

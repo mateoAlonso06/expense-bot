@@ -45,6 +45,7 @@ Each module has `domain`, `application`, `infrastructure`.
 - Outside-in: write the use case (and its test) first; the domain entity grows from what the use case needs. Review invariants after each use case.
 - Domain objects are classes with a private constructor and static factory methods: `create(...)` for a new object (validates invariants, sets defaults) and `restore(...)` to rebuild one already stored (no validation, no side effects). Null checks use `Objects.requireNonNull` (NPE); invalid values throw `IllegalArgumentException`. No records for entities and aggregates (identity, `create`/`restore`). Value objects without identity (e.g. `Money`) are records: the compact constructor validates and normalizes, and equality is by value.
 - Domain model and persistence model are separate. Audit columns (`created_at`, `updated_at`) belong to persistence, not the domain.
+- Endpoints that feed the web panel start from its design: before the design note, read the matching screen in the frontend repository (`../expense-bot-front/design/README.md` lists them, under `design/screens/`). The endpoint returns what the screen shows; when the design needs a change, start from the design and propose the adjustment, never a layout from scratch. If no design exists for the screen, say so before designing the endpoint.
 - Order of work follows the `Depends on` links in the issues. A data-model issue precedes the first table-creating issue.
 
 ## Decisions already made

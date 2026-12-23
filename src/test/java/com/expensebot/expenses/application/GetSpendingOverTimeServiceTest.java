@@ -50,11 +50,11 @@ class GetSpendingOverTimeServiceTest {
 
     @Test
     void givesOnePointPerDayWithZeroForTheDaysWithoutSpending() {
-        when(expenseRepository.sumByPeriod(userId, DECEMBER_1, TODAY, Granularity.DAY)).thenReturn(List.of(
+        when(expenseRepository.sumByPeriod(userId, DECEMBER_1, TODAY, Granularity.DAY, null)).thenReturn(List.of(
                 spending(LocalDate.of(2026, 12, 2), "12000", 2),
                 spending(LocalDate.of(2026, 12, 8), "15000", 3)));
 
-        SpendingOverTime spending = service().execute(userId, DECEMBER_1, TODAY, Granularity.DAY);
+        SpendingOverTime spending = service().execute(userId, DECEMBER_1, TODAY, Granularity.DAY, null);
 
         assertThat(spending.from()).isEqualTo(DECEMBER_1);
         assertThat(spending.to()).isEqualTo(TODAY);
@@ -76,11 +76,11 @@ class GetSpendingOverTimeServiceTest {
     @Test
     void givesOnePointPerMonthWithZeroForTheMonthsWithoutSpending() {
         LocalDate july1 = LocalDate.of(2026, 7, 1);
-        when(expenseRepository.sumByPeriod(userId, july1, TODAY, Granularity.MONTH)).thenReturn(List.of(
+        when(expenseRepository.sumByPeriod(userId, july1, TODAY, Granularity.MONTH, null)).thenReturn(List.of(
                 spending(july1, "70000", 13),
                 spending(DECEMBER_1, "58000", 11)));
 
-        SpendingOverTime spending = service().execute(userId, july1, null, Granularity.MONTH);
+        SpendingOverTime spending = service().execute(userId, july1, null, Granularity.MONTH, null);
 
         assertThat(spending.points()).extracting(PeriodTotal::start).containsExactly(
                 july1, LocalDate.of(2026, 8, 1), LocalDate.of(2026, 9, 1), LocalDate.of(2026, 10, 1),
@@ -93,10 +93,10 @@ class GetSpendingOverTimeServiceTest {
     @Test
     void aMonthCutByThePeriodStartsOnItsFirstDayButOnlyAddsTheDaysInside() {
         LocalDate december10 = LocalDate.of(2026, 12, 10);
-        when(expenseRepository.sumByPeriod(userId, december10, TODAY, Granularity.MONTH))
+        when(expenseRepository.sumByPeriod(userId, december10, TODAY, Granularity.MONTH, null))
                 .thenReturn(List.of(spending(DECEMBER_1, "9000", 2)));
 
-        SpendingOverTime spending = service().execute(userId, december10, null, Granularity.MONTH);
+        SpendingOverTime spending = service().execute(userId, december10, null, Granularity.MONTH, null);
 
         assertThat(spending.from()).isEqualTo(december10);
         assertThat(spending.points()).extracting(PeriodTotal::start).containsExactly(DECEMBER_1);
@@ -105,16 +105,16 @@ class GetSpendingOverTimeServiceTest {
 
     @Test
     void takesTheCurrentMonthUntilTodayWhenNoPeriodIsGiven() {
-        service().execute(userId, null, null, Granularity.DAY);
+        service().execute(userId, null, null, Granularity.DAY, null);
 
-        verify(expenseRepository).sumByPeriod(userId, DECEMBER_1, TODAY, Granularity.DAY);
+        verify(expenseRepository).sumByPeriod(userId, DECEMBER_1, TODAY, Granularity.DAY, null);
     }
 
     @Test
     void acceptsAYearOfDays() {
         LocalDate aYearAgo = TODAY.minusDays(365);
 
-        SpendingOverTime spending = service().execute(userId, aYearAgo, null, Granularity.DAY);
+        SpendingOverTime spending = service().execute(userId, aYearAgo, null, Granularity.DAY, null);
 
         assertThat(spending.points()).hasSize(366);
     }
@@ -123,7 +123,7 @@ class GetSpendingOverTimeServiceTest {
     void rejectsMoreThan366Points() {
         LocalDate overAYearAgo = TODAY.minusDays(366);
 
-        assertThatThrownBy(() -> service().execute(userId, overAYearAgo, null, Granularity.DAY))
+        assertThatThrownBy(() -> service().execute(userId, overAYearAgo, null, Granularity.DAY, null))
                 .isInstanceOf(InvalidPeriodException.class)
                 .hasMessage("The period has more than 366 points; use a shorter period or a larger granularity");
         verifyNoInteractions(expenseRepository);
@@ -133,9 +133,18 @@ class GetSpendingOverTimeServiceTest {
     void rejectsAnInvalidPeriodLikeTheOtherReports() {
         LocalDate december18 = TODAY.plusDays(1);
 
-        assertThatThrownBy(() -> service().execute(userId, december18, null, Granularity.DAY))
+        assertThatThrownBy(() -> service().execute(userId, december18, null, Granularity.DAY, null))
                 .isInstanceOf(InvalidPeriodException.class)
                 .hasMessage("The period starts after today");
         verifyNoInteractions(expenseRepository);
+    }
+
+    @Test
+    void leavesOutTheExcludedCategory() {
+        UUID housing = UUID.randomUUID();
+
+        service().execute(userId, DECEMBER_1, TODAY, Granularity.DAY, housing);
+
+        verify(expenseRepository).sumByPeriod(userId, DECEMBER_1, TODAY, Granularity.DAY, housing);
     }
 }

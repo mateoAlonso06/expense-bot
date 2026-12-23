@@ -86,17 +86,20 @@ public class ExpenseController {
     }
 
     /**
-     * @param from        first day, as {@code 2026-12-01}, included
-     * @param to          last day, included; the defaults are in {@link GetSpendingByCategoryUseCase}
-     * @param granularity {@code day} or {@code month}: the size of each point
+     * @param from              first day, as {@code 2026-12-01}, included
+     * @param to                last day, included; the defaults are in {@link GetSpendingByCategoryUseCase}
+     * @param granularity       {@code day} or {@code month}: the size of each point
+     * @param excludeCategoryId a category left out of the totals, such as housing; without it, every category counts
      */
     @GetMapping("/totals/over-time")
     public SpendingOverTimeResponse spendingOverTime(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = ISO.DATE) LocalDate to,
-            @RequestParam(defaultValue = "day") Granularity granularity) {
-        SpendingOverTime spending = getSpendingOverTime.execute(userId(jwt), from, to, granularity);
+            @RequestParam(defaultValue = "day") Granularity granularity,
+            @RequestParam(required = false) UUID excludeCategoryId) {
+        SpendingOverTime spending = getSpendingOverTime.execute(userId(jwt), from, to, granularity,
+                excludeCategoryId);
         return SpendingOverTimeResponse.from(spending);
     }
 

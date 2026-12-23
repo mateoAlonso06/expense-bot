@@ -21,10 +21,14 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
   `start` is the period's first day (`date_trunc`), a period cut by the range only adds days inside it, an unknown
   granularity or more than 366 points → 400. The panel picks the range per view ("Este mes": `day` over the current
   month; "Últimos 6 meses": `month` from the first day of five months ago); the API's period rule stays as in S6.
+- S9 (L5): the panel follows the existing design `design/screens/dashboard/Analisis.dc.html` in the frontend
+  repository. Over-time takes an optional `excludeCategoryId` so the daily chart can leave out Vivienda (the design's
+  "Incluir Vivienda" toggle, off by default); without it, every category counts. A malformed id → 400.
 
 ## Tasks
 - [x] P1 — S1, S3, S5, S6, S7: by-category use case and endpoint. Inline. Commit `e0b66ea`.
 - [x] P2 — S2, S4, S5, S6, S8: over-time query, zero filling, endpoint; PostgreSQL test. Inline. Commit `79cb84a`.
+- [x] P4 — S9: `excludeCategoryId` on over-time (service, query, endpoint, tests, README). Inline.
 - [ ] P3 — Docs (README, `docs/testing.md`); the Análisis screen goes in the frontend repository as its own PR.
 
 ## Log
@@ -53,3 +57,10 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
   continuar con la app". P2 committed as `79cb84a`. P3 backend docs: README feature list (spending totals API; it also
   no longer claims the panel edits expenses: `PATCH` exists but the panel does not call it), `docs/testing.md` counts
   548 (fast 436, integration 112) and the new test classes. The Análisis screen in the frontend repository is pending.
+- L5 (2026-12-23, user): after finding the existing Análisis design (one page with a month selector, daily chart
+  without Vivienda by default, categories, last 6 months with projection) and the missing piece in the API: "si hace
+  eso, y añadi la regla para revisar las maquetas del frontend como punto de inicio a la hora de generar los endpoints
+  y si hay que hacer ajustes ya partimos desde ahi y no desde 0". Rule added to CLAUDE.md.
+- P4 done: RED was a compile failure (new signature); the condition is only added to the SQL when a category is
+  given (a NULL comparison would match no row). 4 new tests (service, PostgreSQL, 2 controller); full suite 553 run,
+  0 failures, 1 skipped; docs/testing.md 552 (fast 439, integration 113).

@@ -10,7 +10,11 @@ public interface GetSpendingOverTimeUseCase {
      * rules as {@link GetSpendingByCategoryUseCase#execute}: the current month until today by default, an end after
      * today cut to today.
      *
+     * @param excludedCategoryId a category left out of every point and total, such as housing, whose monthly rent
+     *                           dwarfs the other days in a daily chart; {@code null} counts every category
+     *
      * @throws InvalidPeriodException when the period is invalid or has more than 366 points
      */
-    SpendingOverTime execute(UUID userId, LocalDate from, LocalDate to, Granularity granularity);
+    SpendingOverTime execute(UUID userId, LocalDate from, LocalDate to, Granularity granularity,
+                              UUID excludedCategoryId);
 }

@@ -145,21 +145,28 @@ public class ExpensePersistenceAdapter implements ExpenseRepository {
     // row per period. spent_on is cast to timestamp first: on a plain date PostgreSQL picks the time-zone variant, and
     // casting back to date would then depend on the session's time zone.
     @Override
-    public List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity) {
+    public List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity,
+                                            UUID excludedCategoryId) {
         String unit = switch (granularity) {
             case DAY -> "day";
             case MONTH -> "month";
         };
-        return jdbcClient
+        // The condition is only added when there is a category to leave out: a null parameter compared in SQL
+        // ("category_id <> NULL") would match no row at all.
+        String exclusion = excludedCategoryId == null ? "" : "AND category_id <> :excludedCategoryId ";
+        var query = jdbcClient
                 .sql("SELECT date_trunc(:unit, spent_on::timestamp)::date AS period_start, SUM(amount) AS total, "
                         + "COUNT(*) AS expense_count FROM expense "
-                        + "WHERE user_id = :userId AND spent_on BETWEEN :from AND :to "
+                        + "WHERE user_id = :userId AND spent_on BETWEEN :from AND :to " + exclusion
                         + "GROUP BY period_start ORDER BY period_start")
                 .param("unit", unit)
                 .param("userId", userId)
                 .param("from", Date.valueOf(from))
-                .param("to", Date.valueOf(to))
-                .query((rs, rowNum) -> new PeriodSpending(
+                .param("to", Date.valueOf(to));
+        if (excludedCategoryId != null) {
+            query = query.param("excludedCategoryId", excludedCategoryId);
+        }
+        return query.query((rs, rowNum) -> new PeriodSpending(
                         rs.getObject("period_start", LocalDate.class),
                         rs.getBigDecimal("total"),
                         rs.getLong("expense_count")))

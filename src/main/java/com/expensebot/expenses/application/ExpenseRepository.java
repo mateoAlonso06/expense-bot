@@ -42,11 +42,9 @@ public interface ExpenseRepository {
      * The database adds up the amounts per day or month, so the expenses never reach the application.
      *
      * @return per day or month with spending, oldest first, the user's total and number of expenses dated {@code from}
-     * to {@code to} (both included); a month cut by the range only adds the days inside it. The expenses of
-     * {@code excludedCategoryId} are left out; {@code null} keeps every category.
+     * to {@code to} (both included); a month cut by the range only adds the days inside it
      */
-    List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity,
-                                     UUID excludedCategoryId);
+    List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity);
 
     /**
      * @param after only the expenses that follow this position; {@code null} means from the newest one

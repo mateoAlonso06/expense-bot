@@ -43,8 +43,7 @@ public class GetSpendingOverTimeService implements GetSpendingOverTimeUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public SpendingOverTime execute(UUID userId, LocalDate from, LocalDate to, Granularity granularity,
-                                    UUID excludedCategoryId) {
+    public SpendingOverTime execute(UUID userId, LocalDate from, LocalDate to, Granularity granularity) {
         Objects.requireNonNull(userId, "User id is required");
         Objects.requireNonNull(granularity, "Granularity is required");
         // "Today" is the user's day, not the server's: in Buenos Aires the day starts 3 hours after UTC.
@@ -53,7 +52,7 @@ public class GetSpendingOverTimeService implements GetSpendingOverTimeUseCase {
         List<LocalDate> starts = periodStarts(period, granularity);
 
         List<PeriodSpending> spending = expenseRepository.sumByPeriod(userId, period.start(), period.end(),
-                granularity, excludedCategoryId);
+                granularity);
         Map<LocalDate, PeriodSpending> spendingByStart = new HashMap<>();
         for (PeriodSpending row : spending) {
             spendingByStart.put(row.start(), row);

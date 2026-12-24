@@ -21,14 +21,14 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
   `start` is the period's first day (`date_trunc`), a period cut by the range only adds days inside it, an unknown
   granularity or more than 366 points → 400. The panel picks the range per view ("Este mes": `day` over the current
   month; "Últimos 6 meses": `month` from the first day of five months ago); the API's period rule stays as in S6.
-- S9 (L5): the panel follows the existing design `design/screens/dashboard/Analisis.dc.html` in the frontend
-  repository. Over-time takes an optional `excludeCategoryId` so the daily chart can leave out Vivienda (the design's
-  "Incluir Vivienda" toggle, off by default); without it, every category counts. A malformed id → 400.
+- S9 (L5, L6): the panel follows the existing design `design/screens/dashboard/Analisis.dc.html` in the frontend
+  repository, except the Vivienda rule: every category counts in the daily chart, the daily average and the
+  projection. No `excludeCategoryId` on over-time.
 
 ## Tasks
 - [x] P1 — S1, S3, S5, S6, S7: by-category use case and endpoint. Inline. Commit `e0b66ea`.
 - [x] P2 — S2, S4, S5, S6, S8: over-time query, zero filling, endpoint; PostgreSQL test. Inline. Commit `79cb84a`.
-- [x] P4 — S9: `excludeCategoryId` on over-time (service, query, endpoint, tests, README). Inline.
+- [x] P4 — S9: `excludeCategoryId` on over-time. Inline. Commit `d2d8d53`; dropped in L6 by the revert commit that follows it (panel: `a8fe537`).
 - [ ] P3 — Docs (README, `docs/testing.md`); the Análisis screen goes in the frontend repository as its own PR.
 
 ## Log
@@ -64,3 +64,7 @@ Branch `feat/spending-totals`. Runner: `./mvnw test` with JDK 21. Delivery: one 
 - P4 done: RED was a compile failure (new signature); the condition is only added to the SQL when a category is
   given (a NULL comparison would match no row). 4 new tests (service, PostgreSQL, 2 controller); full suite 553 run,
   0 failures, 1 skipped; docs/testing.md 552 (fast 439, integration 113).
+- L6 (2026-12-23, user): "vamos por el punto c" — drop the design's Vivienda rule (daily average and projection
+  without Vivienda, the "Incluir Vivienda" toggle). Reason: it came from the mockup without analysis, Vivienda has no
+  stable id so the panel matched it by name, and it assumes the user's large fixed expense is rent. Backend reverts
+  `d2d8d53`; the panel averages every category and projects `average × days in month`.

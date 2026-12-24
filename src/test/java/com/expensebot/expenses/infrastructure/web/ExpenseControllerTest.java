@@ -302,7 +302,7 @@ class ExpenseControllerTest {
     void addsUpTheRequestedPeriodOverTimeForTheUserInTheToken() throws Exception {
         var from = LocalDate.of(2026, 12, 1);
         var to = LocalDate.of(2026, 12, 2);
-        when(getSpendingOverTime.execute(USER, from, to, Granularity.DAY, null)).thenReturn(new SpendingOverTime(from, to,
+        when(getSpendingOverTime.execute(USER, from, to, Granularity.DAY)).thenReturn(new SpendingOverTime(from, to,
                 "ARS", Granularity.DAY, new BigDecimal("12000.00"), 2,
                 List.of(new PeriodTotal(from, new BigDecimal("0.00"), 0),
                         new PeriodTotal(to, new BigDecimal("12000.00"), 2))));
@@ -331,21 +331,21 @@ class ExpenseControllerTest {
 
     @Test
     void groupsByDayAndLeavesThePeriodToTheUseCaseWhenNothingIsSent() throws Exception {
-        when(getSpendingOverTime.execute(USER, null, null, Granularity.DAY, null)).thenReturn(noSpending(Granularity.DAY));
+        when(getSpendingOverTime.execute(USER, null, null, Granularity.DAY)).thenReturn(noSpending(Granularity.DAY));
 
         getSpendingOverTime("").andExpect(status().isOk());
-        verify(getSpendingOverTime).execute(USER, null, null, Granularity.DAY, null);
+        verify(getSpendingOverTime).execute(USER, null, null, Granularity.DAY);
     }
 
     @Test
     void groupsByMonthWhenAsked() throws Exception {
-        when(getSpendingOverTime.execute(USER, null, null, Granularity.MONTH, null))
+        when(getSpendingOverTime.execute(USER, null, null, Granularity.MONTH))
                 .thenReturn(noSpending(Granularity.MONTH));
 
         getSpendingOverTime("?granularity=month")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.granularity").value("month"));
-        verify(getSpendingOverTime).execute(USER, null, null, Granularity.MONTH, null);
+        verify(getSpendingOverTime).execute(USER, null, null, Granularity.MONTH);
     }
 
     @Test
@@ -371,29 +371,12 @@ class ExpenseControllerTest {
     void rejectsAPeriodWithTooManyPoints() throws Exception {
         var from = LocalDate.of(2020, 1, 1);
         String message = "The period has more than 366 points; use a shorter period or a larger granularity";
-        when(getSpendingOverTime.execute(USER, from, null, Granularity.DAY, null))
+        when(getSpendingOverTime.execute(USER, from, null, Granularity.DAY))
                 .thenThrow(new InvalidPeriodException(message));
 
         getSpendingOverTime("?from=2020-01-01")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value(message));
-    }
-
-    @Test
-    void passesTheExcludedCategoryToTheUseCase() throws Exception {
-        var housing = UUID.randomUUID();
-        when(getSpendingOverTime.execute(USER, null, null, Granularity.DAY, housing))
-                .thenReturn(noSpending(Granularity.DAY));
-
-        getSpendingOverTime("?excludeCategoryId=" + housing).andExpect(status().isOk());
-    }
-
-    @Test
-    void rejectsAMalformedExcludedCategory() throws Exception {
-        getSpendingOverTime("?excludeCategoryId=vivienda")
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Failed to convert 'excludeCategoryId' with value: 'vivienda'"));
-        verifyNoInteractions(getSpendingOverTime);
     }
 
     @Test

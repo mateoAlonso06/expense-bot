@@ -131,6 +131,7 @@ Keycloak runs at `http://localhost:8081`. On startup it imports the `expense-bot
 - "Remember me" on the login page: 7 days idle / 30 days max instead of 30 minutes / 10 hours.
 - Self-registration with email and password. The email is the username and must be verified before the first login.
 - Password reset from the login page.
+- Email links are valid for 30 minutes.
 - Google accounts are trusted: their email is not verified again.
 
 ### Email
@@ -151,7 +152,7 @@ To use a real SMTP provider, set these variables before the realm is imported:
 | `SMTP_STARTTLS` | `false` |
 | `SMTP_SSL` | `false` |
 
-An existing realm is not re-imported. Apply the changes once in the admin console: *Realm settings* → *Login* (turn on *Verify email* and *Forgot password*), *Realm settings* → *Email* (the values above), and *Identity providers* → *google* → *Trust Email*. Existing users with an unverified email are asked to verify it on their next login.
+An existing realm is not re-imported. Apply the changes once in the admin console: *Realm settings* → *Login* (turn on *Verify email* and *Forgot password*), *Realm settings* → *Email* (the values above), *Identity providers* → *google* → *Trust Email*, *Realm settings* → *Tokens* → *User-initiated action lifespan* (30 minutes) and *Clients* → *expense-bot-web* → *Home URL* (`/`, where the "back to the app" button of Keycloak's pages leads). Existing users with an unverified email are asked to verify it on their next login.
 
 To get the Google credentials, create an OAuth client (type *Web application*) in Google Cloud Console with this authorized redirect URI:
 
@@ -163,7 +164,7 @@ The API accepts a token only if it was issued by `http://localhost:8081/realms/e
 
 ### Login theme
 
-The login, registration and password screens are a [Keycloakify](https://docs.keycloakify.dev) theme named `expense-bot`, built in the `expense-bot-frontend` repository (`apps/keycloak-theme`). The realm selects it with `loginTheme`. To load it locally, build the JAR there and point `KEYCLOAK_PROVIDERS_DIR` at its output folder:
+The login, registration and password screens and the emails are a [Keycloakify](https://docs.keycloakify.dev) theme named `expense-bot`, built in the `expense-bot-frontend` repository (`apps/keycloak-theme`). The realm selects it with `loginTheme`. To load it locally, build the JAR there and point `KEYCLOAK_PROVIDERS_DIR` at its output folder:
 
 ```bash
 pnpm build:theme   # in expense-bot-frontend
@@ -173,7 +174,7 @@ pnpm build:theme   # in expense-bot-frontend
 KEYCLOAK_PROVIDERS_DIR=../expense-bot-front/apps/keycloak-theme/dist_keycloak
 ```
 
-Restart Keycloak after each build (`docker compose up -d --force-recreate keycloak`): it loads providers on startup. Without the JAR, Keycloak logs `Failed to find LOGIN theme expense-bot` and uses its built-in theme. An existing realm is not re-imported, so set the theme once in the admin console (*Realm settings* → *Themes* → *Login theme*). In production the JAR is copied into a custom Keycloak image instead (see #50).
+Restart Keycloak after each build (`docker compose up -d --force-recreate keycloak`): it loads providers on startup. Without the JAR, Keycloak logs `Failed to find LOGIN theme expense-bot` and uses its built-in theme. An existing realm is not re-imported, so set it once in the admin console (*Realm settings* → *Themes* → *Login theme* and *Email theme*). In production the JAR is copied into a custom Keycloak image instead (see #50).
 
 ### Getting a token for local testing
 

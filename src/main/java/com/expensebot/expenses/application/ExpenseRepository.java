@@ -2,6 +2,7 @@ package com.expensebot.expenses.application;
 
 import com.expensebot.accounts.Channel;
 import com.expensebot.expenses.ExpenseCursor;
+import com.expensebot.expenses.Granularity;
 import com.expensebot.expenses.RegisteredExpense;
 import com.expensebot.expenses.domain.Expense;
 
@@ -36,6 +37,14 @@ public interface ExpenseRepository {
      * (both included); empty when there are none
      */
     List<CategorySpending> sumByCategory(UUID userId, LocalDate from, LocalDate to);
+
+    /**
+     * The database adds up the amounts per day or month, so the expenses never reach the application.
+     *
+     * @return per day or month with spending, oldest first, the user's total and number of expenses dated {@code from}
+     * to {@code to} (both included); a month cut by the range only adds the days inside it
+     */
+    List<PeriodSpending> sumByPeriod(UUID userId, LocalDate from, LocalDate to, Granularity granularity);
 
     /**
      * @param after only the expenses that follow this position; {@code null} means from the newest one

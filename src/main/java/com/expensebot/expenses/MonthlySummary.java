@@ -3,7 +3,6 @@ package com.expensebot.expenses;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * The totals of one month of a user's expenses. Every number is computed here, so every screen shows the same ones.
@@ -19,8 +18,4 @@ public record MonthlySummary(
         long count,
         BigDecimal dailyAverage,
         List<CategoryTotal> byCategory) {
-
-    /** @param share percentage of the month total, one decimal; the shares may add up to 99.9 or 100.1 */
-    public record CategoryTotal(UUID categoryId, String name, BigDecimal total, long count, BigDecimal share) {
-    }
 }

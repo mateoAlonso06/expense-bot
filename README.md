@@ -134,6 +134,12 @@ Keycloak runs at `http://localhost:8081`. On startup it imports the `expense-bot
 - Email links are valid for 30 minutes.
 - Google accounts are trusted: their email is not verified again.
 
+### Account changes and logout
+
+The web panel never handles passwords or profile forms. It sends the user to Keycloak with an [application-initiated action](https://www.keycloak.org/docs/latest/server_admin/#con-aia_server_administration_guide) (`kc_action=UPDATE_PROFILE` or `UPDATE_PASSWORD`), and Keycloak returns them to the panel. The email is the username and cannot be changed.
+
+Logging out calls Keycloak's end-session endpoint and returns to the panel. It ends the Keycloak session, so its refresh token is rejected (`invalid_grant`, "Session not active"). Access tokens already issued stay valid until they expire (5 minutes), because the API validates them without asking Keycloak.
+
 ### Email
 
 Keycloak sends the verification and password reset emails, the application sends none. Locally they go to [Mailpit](https://mailpit.axllent.org), which delivers nothing: read them at `http://localhost:8025`.

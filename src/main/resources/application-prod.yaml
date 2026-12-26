@@ -11,6 +11,11 @@ spring:
     hikari:
       # the database pooler of the free plan shares a small number of connections
       maximum-pool-size: 5
+  flyway:
+    # a new Supabase project already has objects in "public", which Flyway refuses to migrate by default
+    baseline-on-migrate: true
+    # start the history below V1, so that every migration is applied
+    baseline-version: 0
 
 management:
   endpoints:

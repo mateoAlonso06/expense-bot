@@ -141,6 +141,19 @@ The web panel never handles passwords or profile forms. It sends the user to Key
 
 Logging out calls Keycloak's end-session endpoint and returns to the panel. It ends the Keycloak session, so its refresh token is rejected (`invalid_grant`, "Session not active"). Access tokens already issued stay valid until they expire (5 minutes), because the API validates them without asking Keycloak.
 
+### Production image
+
+`Dockerfile` builds the application image; it starts with the `prod` profile (`application-prod.yaml`): it listens on
+`PORT`, serves only `/actuator/health` from Actuator and stops at startup if one of `DB_HOST`, `DB_NAME`,
+`DB_USERNAME`, `DB_PASSWORD`, `AUTH_ISSUER_URI`, `AUTH_AUDIENCE`, `AUTH_JWS_ALGORITHM` or `CORS_ALLOWED_ORIGINS`
+is missing. `OPENAI_API_KEY` is needed as well.
+
+```bash
+docker build -t expense-bot .
+```
+
+If the build cannot resolve host names inside the container, add `--network host`.
+
 ### Email
 
 Keycloak sends the verification and password reset emails, the application sends none. Locally they go to [Mailpit](https://mailpit.axllent.org), which delivers nothing: read them at `http://localhost:8025`.

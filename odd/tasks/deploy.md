@@ -19,7 +19,7 @@ Status: planning. Branch per task, from a fresh `main`. Runner: `./mvnw test` wi
 | T0 | Record the decision: update #50, #64, #60; open the auth migration issue | S1, S3 | assistant | done (#76 created, #60 moved to v2) |
 | T1 | Accounts: domain, Supabase, Google Cloud, Vercel, Grafana Cloud, SMTP provider, OpenAI spend limit | S1, S5 | user | pending |
 | T2 | Backend accepts Supabase tokens: `AUTH_ISSUER_URI`, `AUTH_AUDIENCE`, `AUTH_JWS_ALGORITHM`, defaults still local Keycloak; tests (inline) | S3 | assistant | done (RED: ES256 token 401; GREEN: 553 tests, 1 skipped) |
-| T3 | Production profile and `Dockerfile` (`PORT`, actuator not public, forwarded headers, connection pool size) | S2 | assistant | pending |
+| T3 | Production profile and `Dockerfile` (`PORT`, actuator exposes only health, required settings, pool size) (inline) | S2 | assistant | done (RED: metrics served, missing settings accepted; GREEN: 559 tests, 1 skipped; container checked) |
 | T4 | Supabase database: session pooler, Data API disabled, Flyway on start | S1, S2, S5 | assistant + user | pending |
 | T5 | First manual deploy to Cloud Run: secrets in Secret Manager, max instances, webhook, measure cold start | S2, S4, S5 | assistant + user | pending |
 | T6 | CD from GitHub Actions on merge to `main` (no long-lived keys: Workload Identity Federation) | S2 | assistant + user | pending |
@@ -54,3 +54,4 @@ Free tier limits and prices; OTLP metrics export from the current dependencies; 
 - L5 (2026-12-25, user): "actualiza las issues en GitHub y mueve el BFF a v2". Done: #50, #64, #60 edited; #76 created and added to the board.
 - L6 (2026-12-25, user): "Sí, São Paulo". Closer to Argentina; API and database stay together. Cloud Run domain mapping is not offered there, so the API starts on its `run.app` URL.
 - L7 (2026-12-25, user): "Sí, implementa T2". The provider is configuration so the local panel keeps working on Keycloak until T7. Created Supabase project (named dev) is production; a second project for development comes with T7.
+- L8 (2026-12-26, user): "Sí, implementa T3". Local measurement, 1 CPU and 1 GB: started in 20 s, 325 MiB, 482 MB image. Cold start matters for T5 and T13.

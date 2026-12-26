@@ -21,7 +21,7 @@ Status: planning. Branch per task, from a fresh `main`. Runner: `./mvnw test` wi
 | T2 | Backend accepts Supabase tokens: `AUTH_ISSUER_URI`, `AUTH_AUDIENCE`, `AUTH_JWS_ALGORITHM`, defaults still local Keycloak; tests (inline) | S3 | assistant | done (RED: ES256 token 401; GREEN: 553 tests, 1 skipped) |
 | T3 | Production profile and `Dockerfile` (`PORT`, actuator exposes only health, required settings, pool size) (inline) | S2 | assistant | done (RED: metrics served, missing settings accepted; GREEN: 559 tests, 1 skipped; container checked) |
 | T4 | Supabase database: session pooler, Data API disabled, Flyway on start | S1, S2, S5 | assistant + user | done: Flyway baseline 0 in prod (RED: non-empty schema error; GREEN: 560 tests, 1 skipped); verified against Supabase (10 migrations, health UP) |
-| T5 | First manual deploy to Cloud Run: secrets in Secret Manager, max instances, webhook, measure cold start | S2, S4, S5 | assistant + user | pending |
+| T5 | First manual deploy to Cloud Run: secrets in Secret Manager, max instances, webhook, measure cold start | S2, S4, S5 | assistant + user | in progress: deployed, webhook and cold start pending |
 | T6 | CD from GitHub Actions on merge to `main` (no long-lived keys: Workload Identity Federation) | S2 | assistant + user | pending |
 | T7 | Frontend: sign-up, login, reset and Google with Supabase; SMTP and email templates; deploy on Vercel | S3 | assistant | pending |
 | T8 | Frontend: rebuild the Ajustes actions (name, password, logout) | S3 | assistant | pending |
@@ -56,3 +56,6 @@ Free tier limits and prices; OTLP metrics export from the current dependencies; 
 - L7 (2026-12-25, user): "Sí, implementa T2". The provider is configuration so the local panel keeps working on Keycloak until T7. Created Supabase project (named dev) is production; a second project for development comes with T7.
 - L8 (2026-12-26, user): "Sí, implementa T3". Local measurement, 1 CPU and 1 GB: started in 20 s, 325 MiB, 482 MB image. Cold start matters for T5 and T13.
 - L9 (2026-12-26): first start against Supabase took 32 s from the laptop, including creating the schema; health UP.
+- L10 (2026-12-26): first Cloud Run revision `expense-bot-00001-kmk`, image `app:63eb85e`, project `expense-bot-518918`, URL https://expense-bot-310613031499.southamerica-east1.run.app, runtime service account `expense-bot-run`, secrets in Secret Manager.
+- L11 (2026-12-26, user): "Sí, apruebo" the webhook fix. The registration moves from `ApplicationRunner` to `SmartInitializingSingleton`; suite 561 tests, 1 skipped. The cause (CPU throttled after startup) stays unconfirmed until the next deploy logs `Telegram webhook registered`.
+- L12 (2026-12-26): deployed `app:795e1dc` as revision `expense-bot-00003-s7x`; health UP. The log shows `Telegram webhook registered` before `Started ExpenseBotApplication`. The old code had succeeded once when a request woke the instance and failed when none was in flight, which supports the CPU throttling cause. Application startup seen on Cloud Run: 10.7 to 14.1 s (cold start response time still to measure).

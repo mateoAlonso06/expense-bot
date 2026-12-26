@@ -95,8 +95,9 @@ Secrets are never committed. `.env` is ignored by git.
 | `TELEGRAM_BOT_TOKEN` | app | none | Bot token from BotFather. Required in both modes (polling reads updates with it, webhook registration calls the Bot API with it) |
 | `TELEGRAM_WEBHOOK_URL` | app | none | Public HTTPS base URL of the app (webhook mode only) |
 | `TELEGRAM_WEBHOOK_SECRET` | app | none | Shared secret Telegram sends in a header with every webhook call. 1-256 characters: letters, digits, `_` and `-` |
-| `KEYCLOAK_ISSUER_URI` | app | `http://localhost:8081/realms/expense-bot` | Realm whose tokens the API accepts (`iss` claim) |
-| `KEYCLOAK_API_AUDIENCE` | app | `expense-bot-api` | Audience the API requires in tokens (`aud` claim) |
+| `AUTH_ISSUER_URI` | app | `http://localhost:8081/realms/expense-bot` | Identity provider whose tokens the API accepts (`iss` claim). Supabase: `https://<project-ref>.supabase.co/auth/v1` |
+| `AUTH_AUDIENCE` | app | `expense-bot-api` | Audience the API requires in tokens (`aud` claim). Supabase: `authenticated` |
+| `AUTH_JWS_ALGORITHM` | app | `RS256` | Signing algorithm accepted in tokens. Supabase with asymmetric (ECC P-256) keys: `ES256` |
 | `CORS_ALLOWED_ORIGINS` | app | `http://localhost:5173` | Comma-separated origins (scheme + host + port) of the web panel allowed to call the API from the browser |
 | `API_DOCS_ENABLED` | app | `false` | `true` serves the API docs (`/v3/api-docs`) and Swagger UI (`/swagger-ui.html`) without a token; local development only |
 | `KEYCLOAK_ADMIN` | compose | `admin` | Keycloak admin user (local only) |

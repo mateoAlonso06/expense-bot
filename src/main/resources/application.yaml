@@ -21,9 +21,12 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/expense-bot}
-          # only tokens whose "aud" claim names this API are accepted (tokens minted for other realm clients are not)
-          audiences: ${KEYCLOAK_API_AUDIENCE:expense-bot-api}
+          # the identity provider is configuration: the defaults are the local Keycloak, production uses Supabase Auth
+          issuer-uri: ${AUTH_ISSUER_URI:http://localhost:8081/realms/expense-bot}
+          # only tokens whose "aud" claim names this value are accepted (Keycloak: this API; Supabase: authenticated)
+          audiences: ${AUTH_AUDIENCE:expense-bot-api}
+          # signing algorithm accepted in tokens (Keycloak signs with RS256, Supabase asymmetric keys with ES256)
+          jws-algorithms: ${AUTH_JWS_ALGORITHM:RS256}
 
   ai:
     openai:

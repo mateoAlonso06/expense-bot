@@ -1,0 +1,28 @@
+# Added on top of application.yaml with SPRING_PROFILES_ACTIVE=prod. The variables production must define are
+# listed in ProductionSettingsCheck.
+server:
+  # the hosting platform (Cloud Run) says which port to listen on
+  port: ${PORT:8080}
+  # HTTPS ends at the platform's proxy; trust its X-Forwarded-* headers so the app knows the public scheme and host
+  forward-headers-strategy: native
+
+spring:
+  datasource:
+    hikari:
+      # the database pooler of the free plan shares a small number of connections
+      maximum-pool-size: 5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # nothing scrapes the public URL: metrics are not served in production
+        include: health
+  # nothing receives OTLP yet; without this the app would keep trying to reach localhost
+  tracing:
+    export:
+      enabled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
